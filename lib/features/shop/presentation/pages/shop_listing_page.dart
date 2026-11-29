@@ -633,6 +633,7 @@ class _ShopListingPageState extends ConsumerState<ShopListingPage> {
           Expanded(child: _buildProductGrid(state)),
         ],
       ),
+      bottomNavigationBar: const ShopFloatingCartBar(),
     );
   }
 
