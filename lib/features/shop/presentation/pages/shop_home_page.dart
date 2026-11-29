@@ -537,6 +537,7 @@ class _ShopHomePageState extends ConsumerState<ShopHomePage> {
           ],
         ),
       ),
+      bottomNavigationBar: const ShopFloatingCartBar(),
     );
   }
 }
