@@ -91,6 +91,7 @@ class ReplyToData {
 class MediaItem {
   final String kind; // 'image' | 'video'
   final String publicId;
+  final String? url;
   final String format;
   final int bytes;
   final int width;
@@ -101,6 +102,7 @@ class MediaItem {
   const MediaItem({
     required this.kind,
     required this.publicId,
+    this.url,
     required this.format,
     required this.bytes,
     required this.width,
@@ -112,10 +114,20 @@ class MediaItem {
   bool get isVideo => kind == 'video';
   bool get isImage => kind == 'image';
 
+  bool get hasValidRemoteUrl =>
+      url != null &&
+      url!.trim().isNotEmpty &&
+      (url!.trim().startsWith('https://') || url!.trim().startsWith('http://'));
+
+  double? get aspectRatio =>
+      (width > 0 && height > 0) ? width / height : null;
+
   factory MediaItem.fromMap(Map<String, dynamic> map) {
+    final rawUrl = (map['url'] as String?)?.trim();
     return MediaItem(
       kind: map['kind'] as String? ?? 'image',
       publicId: map['publicId'] as String? ?? '',
+      url: (rawUrl != null && rawUrl.isNotEmpty) ? rawUrl : null,
       format: map['format'] as String? ?? '',
       bytes: (map['bytes'] as num?)?.toInt() ?? 0,
       width: (map['width'] as num?)?.toInt() ?? 0,
@@ -128,6 +140,7 @@ class MediaItem {
   Map<String, dynamic> toMap() => {
     'kind': kind,
     'publicId': publicId,
+    if (url != null && url!.isNotEmpty) 'url': url,
     'format': format,
     'bytes': bytes,
     'width': width,

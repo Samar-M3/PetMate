@@ -59,7 +59,6 @@ class AnimalLabelMapper {
       'dove',
       'duck',
       'songbird',
-      'beak',
     },
     'Hamster': {
       'hamster',

@@ -274,6 +274,7 @@ class ChatMediaService {
       final folder = sigData['folder'] as String;
       final publicId = sigData['publicId'] as String;
       final resourceType = sigData['resourceType'] as String;
+      final uploadType = sigData['type'] as String? ?? 'upload';
       final eager = sigData['eager'] as String? ?? '';
       final allowedFormats =
           (sigData['allowedFormats'] as List<dynamic>?)?.join(',') ?? '';
@@ -298,7 +299,9 @@ class ChatMediaService {
       request.fields['signature'] = signature;
       request.fields['folder'] = folder;
       request.fields['public_id'] = publicId;
-      request.fields['type'] = 'authenticated';
+      if (uploadType == 'authenticated') {
+        request.fields['type'] = 'authenticated';
+      }
       if (eager.isNotEmpty) request.fields['eager'] = eager;
       if (allowedFormats.isNotEmpty) {
         request.fields['allowed_formats'] = allowedFormats;
@@ -328,6 +331,10 @@ class ChatMediaService {
       if (!fullPublicId.startsWith(folder)) {
         fullPublicId = '$folder/$fullPublicId';
       }
+      final secureUrl = (resJson['secure_url'] as String?)?.trim();
+      if (secureUrl == null || !secureUrl.startsWith('https://')) {
+        throw Exception('Cloudinary did not return a valid HTTPS secure_url.');
+      }
       final format = resJson['format'] as String? ?? item.extension;
       final width = (resJson['width'] as num?)?.toInt() ?? 0;
       final height = (resJson['height'] as num?)?.toInt() ?? 0;
@@ -338,6 +345,7 @@ class ChatMediaService {
       uploadedItems.add({
         'kind': item.isVideo ? 'video' : 'image',
         'publicId': fullPublicId,
+        'url': secureUrl,
         'format': format,
         'width': width,
         'height': height,

@@ -5,6 +5,7 @@ import 'package:petmatee/features/care_events/screens/vet_appts_home_screen.dart
 import 'package:petmatee/features/shop/presentation/pages/shop_home_page.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/fcm_service.dart';
 import '../../../../core/services/in_app_notification_service.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../auth/domain/entities/user_entity.dart';
@@ -44,6 +45,7 @@ class _HomePageState extends ConsumerState<HomePage>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(requestsProvider.notifier).loadRequests();
+      ref.read(fcmServiceProvider).requestPermissionAfterLogin();
     });
   }
 

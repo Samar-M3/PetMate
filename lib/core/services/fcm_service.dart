@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/app_colors.dart';
@@ -91,7 +92,12 @@ class FcmService {
 
   static const String _prefKeyLastToken = 'fcm_last_registered_token';
   static const String _prefKeyPermissionPrompted = 'fcm_permission_prompted';
+  static const String _smallIcon = '@mipmap/ic_launcher';
+  static const int _chatGroupSummaryId = 9001;
+
   final List<StreamSubscription<dynamic>> _subscriptions = [];
+  final Set<String> _seenMessageKeys = {};
+  final Map<String, List<Message>> _conversationMessages = {};
   Future<void>? _initializeFuture;
   Future<void>? _syncTokenFuture;
   bool _disposed = false;
@@ -103,10 +109,8 @@ class FcmService {
 
   Future<void> _initialize() async {
     if (kIsWeb || _disposed) return; // Skip unsupported or disposed services.
-    // 1. Android notification initialization
-    const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
-    );
+    // 1. Android notification initialization using monochrome PetMate paw icon
+    const androidSettings = AndroidInitializationSettings(_smallIcon);
     const initSettings = InitializationSettings(android: androidSettings);
 
     await _localNotifications.initialize(
@@ -116,8 +120,12 @@ class FcmService {
         if (payload != null && payload.isNotEmpty) {
           try {
             final data = jsonDecode(payload) as Map<String, dynamic>;
+            final conversationId = data['conversationId'] as String?;
+            if (conversationId != null && conversationId.isNotEmpty) {
+              _conversationMessages.remove(conversationId);
+            }
             final route = data['route'] as String?;
-            if (route != null) {
+            if (route != null && route.isNotEmpty) {
               handleNotificationTap(route);
             }
           } catch (_) {}
@@ -144,6 +152,14 @@ class FcmService {
           'requests_matches',
           'Matches & Requests',
           description: 'Notifications for pet match requests and new matches',
+          importance: Importance.high,
+        ),
+      );
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
+          'vet_updates',
+          'Vet Appointments',
+          description: 'Notifications for veterinary appointment updates',
           importance: Importance.high,
         ),
       );
@@ -206,8 +222,23 @@ class FcmService {
   }
 
   /// Handles foreground notifications. Suppresses chat messages if viewing that chat.
-  void _handleForegroundMessage(RemoteMessage message) {
+  Future<void> _handleForegroundMessage(RemoteMessage message) async {
+    final dedupKey =
+        message.messageId ??
+        message.data['messageId']?.toString() ??
+        message.data['notificationId']?.toString();
+    if (dedupKey != null && dedupKey.isNotEmpty) {
+      if (_seenMessageKeys.contains(dedupKey)) {
+        return;
+      }
+      _seenMessageKeys.add(dedupKey);
+      if (_seenMessageKeys.length > 100) {
+        _seenMessageKeys.remove(_seenMessageKeys.first);
+      }
+    }
+
     final category = message.data['category'] as String?;
+    final type = message.data['type'] as String?;
     final conversationId = message.data['conversationId'] as String?;
     final activeConv = _ref.read(activeConversationProvider);
 
@@ -233,39 +264,145 @@ class FcmService {
     }
 
     final notification = message.notification;
-    final title = notification?.title ?? message.data['title'] ?? 'PetMate';
-    final body = notification?.body ?? message.data['body'] ?? '';
+    final title =
+        notification?.title ??
+        message.data['senderName']?.toString() ??
+        message.data['title']?.toString() ??
+        'PetMate';
+    final body =
+        notification?.body ?? message.data['body']?.toString() ?? '';
 
-    final channelId = _resolveChannelId(category);
+    final channelId = _resolveChannelId(category, type);
+    final isHighImportance =
+        channelId == 'messages' ||
+        channelId == 'requests_matches' ||
+        channelId == 'vet_updates';
+
+    final avatarUrl = message.data['senderAvatar']?.toString();
+    final avatarBytes = await _fetchAvatarBytes(avatarUrl);
+    final largeIcon = avatarBytes != null
+        ? ByteArrayAndroidBitmap(avatarBytes)
+        : null;
+
+    StyleInformation? styleInfo;
+    int notificationId;
+    String groupKey;
+
+    if (channelId == 'messages' &&
+        conversationId != null &&
+        conversationId.isNotEmpty) {
+      groupKey = 'petmate_messages';
+      notificationId = conversationId.hashCode & 0x7FFFFFFF;
+
+      final senderPerson = Person(
+        name: title,
+        key: message.data['senderUid']?.toString() ?? conversationId,
+        icon: avatarBytes != null ? ByteArrayAndroidIcon(avatarBytes) : null,
+      );
+
+      final history = _conversationMessages.putIfAbsent(
+        conversationId,
+        () => <Message>[],
+      );
+      history.add(Message(body, DateTime.now(), senderPerson));
+      if (history.length > 5) {
+        history.removeAt(0);
+      }
+
+      styleInfo = MessagingStyleInformation(
+        const Person(name: 'You'),
+        conversationTitle: title,
+        groupConversation: false,
+        messages: List<Message>.from(history),
+      );
+    } else {
+      groupKey = 'petmate_$channelId';
+      final collapseKey = message.data['collapseKey']?.toString();
+      notificationId = (collapseKey != null && collapseKey.isNotEmpty)
+          ? (collapseKey.hashCode & 0x7FFFFFFF)
+          : DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+      styleInfo = BigTextStyleInformation(body, contentTitle: title);
+    }
 
     final androidDetails = AndroidNotificationDetails(
       channelId,
       _channelName(channelId),
-      importance: (channelId == 'messages' || channelId == 'requests_matches')
+      importance: isHighImportance
           ? Importance.high
           : Importance.defaultImportance,
-      priority: (channelId == 'messages' || channelId == 'requests_matches')
-          ? Priority.high
-          : Priority.defaultPriority,
+      priority: isHighImportance ? Priority.high : Priority.defaultPriority,
       color: AppColors.primary,
-      icon: '@mipmap/ic_launcher',
+      icon: _smallIcon,
+      largeIcon: largeIcon,
+      styleInformation: styleInfo,
+      groupKey: groupKey,
       tag: message.data['collapseKey'] as String?,
     );
 
     final notificationDetails = NotificationDetails(android: androidDetails);
 
-    // ID is derived from notification tag or timestamp
-    final id = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    _localNotifications.show(
-      id: id,
+    await _localNotifications.show(
+      id: notificationId,
       title: title,
       body: body,
       notificationDetails: notificationDetails,
       payload: jsonEncode(message.data),
     );
+
+    // Show group summary when multiple chat conversations have active notifications
+    if (groupKey == 'petmate_messages' && _conversationMessages.length > 1) {
+      final totalChats = _conversationMessages.length;
+      final summaryDetails = AndroidNotificationDetails(
+        'messages',
+        'Chat Messages',
+        importance: Importance.high,
+        priority: Priority.high,
+        color: AppColors.primary,
+        icon: _smallIcon,
+        groupKey: 'petmate_messages',
+        setAsGroupSummary: true,
+        styleInformation: InboxStyleInformation(
+          const [],
+          contentTitle: '$totalChats active conversations',
+          summaryText: '$totalChats chats',
+        ),
+      );
+      await _localNotifications.show(
+        id: _chatGroupSummaryId,
+        title: 'PetMate Messages',
+        body: '$totalChats active conversations',
+        notificationDetails: NotificationDetails(android: summaryDetails),
+      );
+    }
   }
 
-  String _resolveChannelId(String? category) {
+  Future<Uint8List?> _fetchAvatarBytes(String? avatarUrl) async {
+    if (avatarUrl == null ||
+        avatarUrl.trim().isEmpty ||
+        !avatarUrl.trim().startsWith('http')) {
+      return null;
+    }
+    try {
+      final response = await http
+          .get(Uri.parse(avatarUrl.trim()))
+          .timeout(const Duration(seconds: 3));
+      if (response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          response.bodyBytes.isNotEmpty) {
+        return response.bodyBytes;
+      }
+    } catch (_) {
+      // Gracefully omit avatar on timeout or network error
+    }
+    return null;
+  }
+
+  String _resolveChannelId(String? category, [String? type]) {
+    if (type == 'appointment_status' ||
+        (type != null && type.startsWith('appointment'))) {
+      return 'vet_updates';
+    }
     switch (category) {
       case 'messages':
         return 'messages';
@@ -286,6 +423,8 @@ class FcmService {
         return 'Chat Messages';
       case 'requests_matches':
         return 'Matches & Requests';
+      case 'vet_updates':
+        return 'Vet Appointments';
       case 'orders':
         return 'Orders & Shop';
       case 'system':
@@ -357,6 +496,36 @@ class FcmService {
       if (kDebugMode) {
         debugPrint('[FCM] Error during token removal on logout: $e');
       }
+    }
+  }
+
+  /// Requests Android system notification permission right after login if not
+  /// yet prompted, and registers the FCM token for the entire app when granted.
+  Future<void> requestPermissionAfterLogin() async {
+    if (kIsWeb || _disposed) return;
+
+    final settings = await FirebaseMessaging.instance.getNotificationSettings();
+    if (settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional) {
+      await _prefs.setBool(_prefKeyPermissionPrompted, true);
+      await syncToken(force: true);
+      return;
+    }
+
+    final alreadyPrompted = _prefs.getBool(_prefKeyPermissionPrompted) ?? false;
+    if (alreadyPrompted) return;
+
+    await _prefs.setBool(_prefKeyPermissionPrompted, true);
+    final updatedSettings = await FirebaseMessaging.instance.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    if (updatedSettings.authorizationStatus == AuthorizationStatus.authorized ||
+        updatedSettings.authorizationStatus ==
+            AuthorizationStatus.provisional) {
+      await syncToken(force: true);
     }
   }
 

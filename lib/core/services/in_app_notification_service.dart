@@ -14,9 +14,18 @@ import 'storage_service.dart';
 
 const String _pendingBgNotificationsKey = 'fcm_pending_bg_notifications';
 
+bool _isChatNotificationData(Map<String, dynamic> data) {
+  return data['category'] == 'messages' || data['type'] == 'chat_message';
+}
+
+bool _isChatNotification(AppNotification item) {
+  return item.category == 'messages' || item.type == 'chat_message';
+}
+
 /// Persists a background [RemoteMessage] to SharedPreferences so it appears in
 /// the in-app notification center as soon as the app resumes or opens.
 Future<void> persistBackgroundRemoteMessage(RemoteMessage message) async {
+  if (_isChatNotificationData(message.data)) return;
   try {
     final prefs = await SharedPreferences.getInstance();
     final item = AppNotification.fromRemoteMessage(message);
@@ -135,7 +144,7 @@ class InAppNotificationsNotifier extends Notifier<InAppNotificationsState> {
       final items = decoded
           .whereType<Map<String, dynamic>>()
           .map(AppNotification.fromJson)
-          .where((n) => n.id.isNotEmpty)
+          .where((n) => n.id.isNotEmpty && !_isChatNotification(n))
           .toList();
       items.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       return items;
@@ -166,7 +175,7 @@ class InAppNotificationsNotifier extends Notifier<InAppNotificationsState> {
       final bgItems = decoded
           .whereType<Map<String, dynamic>>()
           .map(AppNotification.fromJson)
-          .where((n) => n.id.isNotEmpty)
+          .where((n) => n.id.isNotEmpty && !_isChatNotification(n))
           .toList();
 
       for (final item in bgItems) {
@@ -190,12 +199,14 @@ class InAppNotificationsNotifier extends Notifier<InAppNotificationsState> {
             if (_activeUid != uid) return;
             final remoteItems = snap.docs
                 .map(AppNotification.fromFirestore)
+                .where((n) => !_isChatNotification(n))
                 .toList();
 
             // Merge with local items so locally received pushes are preserved
             // even before/if Firestore rules allow client writes.
             final byId = <String, AppNotification>{
-              for (final local in state.notifications) local.id: local,
+              for (final local in state.notifications)
+                if (!_isChatNotification(local)) local.id: local,
             };
 
             for (final remote in remoteItems) {
@@ -276,6 +287,7 @@ class InAppNotificationsNotifier extends Notifier<InAppNotificationsState> {
     RemoteMessage message, {
     bool isRead = false,
   }) async {
+    if (_isChatNotificationData(message.data)) return;
     final uid = _activeUid;
     if (uid.isEmpty) {
       await persistBackgroundRemoteMessage(message);
