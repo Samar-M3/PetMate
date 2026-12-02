@@ -249,11 +249,20 @@ class ShopProductCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final wishlist = ref.watch(shopWishlistProvider);
+    final cart = ref.watch(shopCartProvider);
     final auth = ref.watch(authStateProvider);
     final wishlistItem = wishlist.items
         .where((item) => item.product.id == product.id)
         .firstOrNull;
     final isWishlisted = wishlistItem != null;
+    final hasVariants = product.variants.isNotEmpty;
+    final cartLine = hasVariants ? null : cart.lineForProduct(product.id);
+    final variantCartCount = hasVariants
+        ? cart.quantityForProduct(product.id)
+        : 0;
+    final isCartUpdating =
+        cart.isUpdating(product.id) ||
+        (cartLine != null && cart.isUpdating(cartLine.id));
 
     return Container(
       decoration: BoxDecoration(
@@ -546,89 +555,241 @@ class ShopProductCard extends ConsumerWidget {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    // Add to Cart Button
-                    SizedBox(
-                      width: double.infinity,
-                      height: 28,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: product.hasStock
-                              ? AppColors.primary
-                              : AppColors.creamDark,
-                          foregroundColor: product.hasStock
-                              ? Colors.white
-                              : AppColors.textMuted,
-                          padding: EdgeInsets.zero,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                    // Add to Cart / Inline Quantity Stepper
+                    if (product.hasStock && !hasVariants && cartLine != null)
+                      _buildCardQuantityStepper(
+                        context: context,
+                        ref: ref,
+                        cartLine: cartLine,
+                        isUpdating: isCartUpdating,
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        height: 28,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: !product.hasStock
+                                ? AppColors.creamDark
+                                : variantCartCount > 0
+                                ? AppColors.primaryDark
+                                : AppColors.primary,
+                            foregroundColor: product.hasStock
+                                ? Colors.white
+                                : AppColors.textMuted,
+                            padding: EdgeInsets.zero,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
-                        ),
-                        onPressed: !product.hasStock
-                            ? null
-                            : () async {
-                                if (product.variants.isNotEmpty) {
-                                  context.push('/shop/product/${product.id}');
-                                  return;
-                                }
-                                if (!auth.isAuthenticated) {
-                                  promptShopLogin(context);
-                                  return;
-                                }
-                                final messenger = ScaffoldMessenger.of(context);
-                                try {
-                                  await ref
-                                      .read(shopCartProvider.notifier)
-                                      .add(product.id);
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        '${product.name} added to cart!',
+                          onPressed: !product.hasStock || isCartUpdating
+                              ? null
+                              : () async {
+                                  if (hasVariants) {
+                                    context.push('/shop/product/${product.id}');
+                                    return;
+                                  }
+                                  if (!auth.isAuthenticated) {
+                                    promptShopLogin(context);
+                                    return;
+                                  }
+                                  final messenger =
+                                      ScaffoldMessenger.of(context);
+                                  try {
+                                    await ref
+                                        .read(shopCartProvider.notifier)
+                                        .add(product.id);
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '${product.name} added to cart!',
+                                        ),
+                                        backgroundColor: AppColors.success,
+                                        duration: const Duration(seconds: 2),
                                       ),
-                                      backgroundColor: AppColors.success,
-                                      duration: const Duration(seconds: 2),
+                                    );
+                                  } catch (error) {
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(error.toString()),
+                                        backgroundColor: AppColors.error,
+                                      ),
+                                    );
+                                  }
+                                },
+                          child: isCartUpdating
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      hasVariants
+                                          ? (variantCartCount > 0
+                                                ? Icons.shopping_bag_rounded
+                                                : Icons.tune_rounded)
+                                          : Icons.shopping_bag_outlined,
+                                      size: 13,
                                     ),
-                                  );
-                                } catch (error) {
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(error.toString()),
-                                      backgroundColor: AppColors.error,
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      !product.hasStock
+                                          ? 'Out of Stock'
+                                          : hasVariants
+                                          ? (variantCartCount > 0
+                                                ? 'In Cart ($variantCartCount)'
+                                                : 'Options')
+                                          : 'Add to Cart',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
-                                  );
-                                }
-                              },
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              product.variants.isNotEmpty
-                                  ? Icons.tune_rounded
-                                  : Icons.shopping_bag_outlined,
-                              size: 13,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              !product.hasStock
-                                  ? 'Out of Stock'
-                                  : product.variants.isNotEmpty
-                                  ? 'Options'
-                                  : 'Add to Cart',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
+                                  ],
+                                ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCardQuantityStepper({
+    required BuildContext context,
+    required WidgetRef ref,
+    required ShopCartLine cartLine,
+    required bool isUpdating,
+  }) {
+    final maxStock = cartLine.availableStock > 0
+        ? cartLine.availableStock
+        : product.availableStock;
+
+    return Container(
+      height: 28,
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(8),
+              ),
+              onTap: isUpdating
+                  ? null
+                  : () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      try {
+                        if (cartLine.quantity > 1) {
+                          await ref
+                              .read(shopCartProvider.notifier)
+                              .updateQuantity(
+                                cartLine.id,
+                                cartLine.quantity - 1,
+                              );
+                        } else {
+                          await ref
+                              .read(shopCartProvider.notifier)
+                              .remove(cartLine.id);
+                        }
+                      } catch (error) {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(error.toString()),
+                            backgroundColor: AppColors.error,
+                          ),
+                        );
+                      }
+                    },
+              child: const SizedBox.expand(
+                child: Icon(Icons.remove, size: 15, color: Colors.white),
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            alignment: Alignment.center,
+            child: isUpdating
+                ? const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(
+                    '${cartLine.quantity}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+          ),
+          Expanded(
+            child: InkWell(
+              borderRadius: const BorderRadius.horizontal(
+                right: Radius.circular(8),
+              ),
+              onTap: isUpdating
+                  ? null
+                  : () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      if (maxStock > 0 && cartLine.quantity >= maxStock) {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Only $maxStock available in stock',
+                            ),
+                            backgroundColor: AppColors.error,
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+                      try {
+                        await ref
+                            .read(shopCartProvider.notifier)
+                            .updateQuantity(
+                              cartLine.id,
+                              cartLine.quantity + 1,
+                            );
+                      } catch (error) {
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(error.toString()),
+                            backgroundColor: AppColors.error,
+                          ),
+                        );
+                      }
+                    },
+              child: SizedBox.expand(
+                child: Icon(
+                  Icons.add,
+                  size: 15,
+                  color: (maxStock > 0 && cartLine.quantity >= maxStock)
+                      ? Colors.white.withValues(alpha: 0.5)
+                      : Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -946,6 +1107,105 @@ class ShopPromoBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class ShopFloatingCartBar extends ConsumerWidget {
+  const ShopFloatingCartBar({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cart = ref.watch(shopCartProvider);
+    if (cart.items.isEmpty) return const SizedBox.shrink();
+
+    final count = cart.totalCount;
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, -3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: SafeArea(
+        top: false,
+        child: InkWell(
+          onTap: () => context.push('/shop/cart'),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.shopping_bag_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$count ${count == 1 ? 'item' : 'items'} in cart',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        formatShopPrice(cart.subtotal),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'View Cart',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    SizedBox(width: 4),
+                    Icon(
+                      Icons.arrow_forward_rounded,
+                      color: Colors.white,
+                      size: 16,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

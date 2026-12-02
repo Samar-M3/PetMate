@@ -153,29 +153,91 @@ class ShopCartState {
   final String? error;
   final double subtotal;
   final int totalQuantity;
+  final Set<String> updatingIds;
+
   const ShopCartState({
     this.items = const [],
     this.loading = false,
     this.error,
     this.subtotal = 0,
     this.totalQuantity = 0,
+    this.updatingIds = const {},
   });
 
   int get totalCount => totalQuantity > 0
       ? totalQuantity
       : items.fold(0, (sum, i) => sum + i.quantity);
+
+  ShopCartState copyWith({
+    List<ShopCartLine>? items,
+    bool? loading,
+    String? error,
+    bool clearError = false,
+    double? subtotal,
+    int? totalQuantity,
+    Set<String>? updatingIds,
+  }) {
+    return ShopCartState(
+      items: items ?? this.items,
+      loading: loading ?? this.loading,
+      error: clearError ? null : (error ?? this.error),
+      subtotal: subtotal ?? this.subtotal,
+      totalQuantity: totalQuantity ?? this.totalQuantity,
+      updatingIds: updatingIds ?? this.updatingIds,
+    );
+  }
+
+  /// Returns the cart line for [productId] and optional [variantId].
+  /// When [variantId] is null, matches a non-variant cart line.
+  ShopCartLine? lineForProduct(String productId, {String? variantId}) {
+    for (final line in items) {
+      if (line.product.id != productId) continue;
+      if (variantId != null) {
+        if (line.variant?.id == variantId) return line;
+      } else if (line.variant == null) {
+        return line;
+      }
+    }
+    return null;
+  }
+
+  /// Returns the total quantity in cart for [productId], or for a specific [variantId].
+  int quantityForProduct(String productId, {String? variantId}) {
+    if (variantId != null) {
+      return lineForProduct(productId, variantId: variantId)?.quantity ?? 0;
+    }
+    var total = 0;
+    for (final line in items) {
+      if (line.product.id == productId) total += line.quantity;
+    }
+    return total;
+  }
+
+  bool isUpdating(String id) => updatingIds.contains(id);
 }
 
 class ShopCartNotifier extends Notifier<ShopCartState> {
   @override
   ShopCartState build() => const ShopCartState();
+
   Future<void> load() async {
-    state = const ShopCartState(loading: true);
+    state = state.copyWith(
+      loading: state.items.isEmpty,
+      clearError: true,
+    );
     try {
       _setCart(await ref.read(shopRepositoryProvider).cart());
     } catch (error) {
-      state = ShopCartState(error: _message(error));
+      state = state.copyWith(
+        loading: false,
+        error: _message(error),
+      );
     }
+  }
+
+  Future<void> _refreshSilently() async {
+    final data = await ref.read(shopRepositoryProvider).cart();
+    _setCart(data);
   }
 
   void _setCart(Map<String, dynamic> data) {
@@ -183,11 +245,34 @@ class ShopCartNotifier extends Notifier<ShopCartState> {
         .whereType<Map>()
         .map((row) => ShopCartLine.fromJson(Map<String, dynamic>.from(row)))
         .toList();
-    state = ShopCartState(
+    state = state.copyWith(
       items: items,
+      loading: false,
+      clearError: true,
       subtotal: _number(data['subtotal']),
       totalQuantity: (data['totalQuantity'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  Set<String> _keysForLine(String lineId) {
+    final keys = <String>{lineId};
+    for (final line in state.items) {
+      if (line.id == lineId) {
+        keys.add(line.product.id);
+        break;
+      }
+    }
+    return keys;
+  }
+
+  void _markUpdating(Set<String> keys, bool active) {
+    final next = Set<String>.from(state.updatingIds);
+    if (active) {
+      next.addAll(keys);
+    } else {
+      next.removeAll(keys);
+    }
+    state = state.copyWith(updatingIds: next);
   }
 
   Future<void> add(
@@ -195,27 +280,55 @@ class ShopCartNotifier extends Notifier<ShopCartState> {
     String? variantId,
     int quantity = 1,
   }) async {
-    await ref
-        .read(shopRepositoryProvider)
-        .addCart(productId, quantity, variantId: variantId);
-    await load();
+    final keys = <String>{productId};
+    _markUpdating(keys, true);
+    try {
+      await ref
+          .read(shopRepositoryProvider)
+          .addCart(productId, quantity, variantId: variantId);
+      await _refreshSilently();
+    } finally {
+      _markUpdating(keys, false);
+    }
   }
 
   Future<void> update(String id, int quantity) async {
-    await ref.read(shopRepositoryProvider).updateCart(id, quantity);
-    await load();
+    if (quantity <= 0) {
+      await remove(id);
+      return;
+    }
+    final keys = _keysForLine(id);
+    _markUpdating(keys, true);
+    try {
+      await ref.read(shopRepositoryProvider).updateCart(id, quantity);
+      await _refreshSilently();
+    } finally {
+      _markUpdating(keys, false);
+    }
   }
 
   Future<void> updateQuantity(String id, int quantity) => update(id, quantity);
 
   Future<void> remove(String id) async {
-    await ref.read(shopRepositoryProvider).removeCart(id);
-    await load();
+    final keys = _keysForLine(id);
+    _markUpdating(keys, true);
+    try {
+      await ref.read(shopRepositoryProvider).removeCart(id);
+      await _refreshSilently();
+    } finally {
+      _markUpdating(keys, false);
+    }
   }
 
   Future<void> clear() async {
-    await ref.read(shopRepositoryProvider).clearCart();
-    await load();
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      await ref.read(shopRepositoryProvider).clearCart();
+      state = const ShopCartState();
+    } catch (error) {
+      state = state.copyWith(loading: false, error: _message(error));
+      rethrow;
+    }
   }
 }
 

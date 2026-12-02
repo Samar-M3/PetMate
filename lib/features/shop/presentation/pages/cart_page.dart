@@ -353,6 +353,8 @@ class _ShopCartPageState extends ConsumerState<ShopCartPage> {
   }
 
   Widget _buildCartItemCard(ShopCartLine line) {
+    final isUpdating = ref.watch(shopCartProvider).isUpdating(line.id);
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
@@ -468,16 +470,33 @@ class _ShopCartPageState extends ConsumerState<ShopCartPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           InkWell(
-                            onTap: line.quantity > 1
-                                ? () => ref
-                                      .read(shopCartProvider.notifier)
-                                      .updateQuantity(
-                                        line.id,
-                                        line.quantity - 1,
-                                      )
-                                : () => ref
-                                      .read(shopCartProvider.notifier)
-                                      .remove(line.id),
+                            onTap: isUpdating
+                                ? null
+                                : () async {
+                                    final messenger =
+                                        ScaffoldMessenger.of(context);
+                                    try {
+                                      if (line.quantity > 1) {
+                                        await ref
+                                            .read(shopCartProvider.notifier)
+                                            .updateQuantity(
+                                              line.id,
+                                              line.quantity - 1,
+                                            );
+                                      } else {
+                                        await ref
+                                            .read(shopCartProvider.notifier)
+                                            .remove(line.id);
+                                      }
+                                    } catch (e) {
+                                      messenger.showSnackBar(
+                                        SnackBar(
+                                          content: Text(e.toString()),
+                                          backgroundColor: AppColors.error,
+                                        ),
+                                      );
+                                    }
+                                  },
                             borderRadius: BorderRadius.circular(8),
                             child: const Padding(
                               padding: EdgeInsets.symmetric(
@@ -487,24 +506,74 @@ class _ShopCartPageState extends ConsumerState<ShopCartPage> {
                               child: Icon(Icons.remove, size: 14),
                             ),
                           ),
-                          Text(
-                            '${line.quantity}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                            ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: isUpdating
+                                ? const SizedBox(
+                                    width: 12,
+                                    height: 12,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.primary,
+                                    ),
+                                  )
+                                : Text(
+                                    '${line.quantity}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                    ),
+                                  ),
                           ),
                           InkWell(
-                            onTap: () => ref
-                                .read(shopCartProvider.notifier)
-                                .updateQuantity(line.id, line.quantity + 1),
+                            onTap: isUpdating
+                                ? null
+                                : () async {
+                                    final messenger =
+                                        ScaffoldMessenger.of(context);
+                                    if (line.availableStock > 0 &&
+                                        line.quantity >= line.availableStock) {
+                                      messenger.showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Only ${line.availableStock} available in stock',
+                                          ),
+                                          backgroundColor: AppColors.error,
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                    try {
+                                      await ref
+                                          .read(shopCartProvider.notifier)
+                                          .updateQuantity(
+                                            line.id,
+                                            line.quantity + 1,
+                                          );
+                                    } catch (e) {
+                                      messenger.showSnackBar(
+                                        SnackBar(
+                                          content: Text(e.toString()),
+                                          backgroundColor: AppColors.error,
+                                        ),
+                                      );
+                                    }
+                                  },
                             borderRadius: BorderRadius.circular(8),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 4,
                               ),
-                              child: Icon(Icons.add, size: 14),
+                              child: Icon(
+                                Icons.add,
+                                size: 14,
+                                color:
+                                    (line.availableStock > 0 &&
+                                        line.quantity >= line.availableStock)
+                                    ? AppColors.textMuted
+                                    : AppColors.textPrimary,
+                              ),
                             ),
                           ),
                         ],
