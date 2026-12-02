@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:calendar_date_picker2/calendar_date_picker2.dart';
 
 import '../../models/app_theme.dart';
 import '../../models/appointment_model.dart';
@@ -273,6 +274,15 @@ class _CompleteVisitDialog extends StatefulWidget {
 class _CompleteVisitDialogState extends State<_CompleteVisitDialog> {
   final _notes = TextEditingController();
   DateTime? _nextVaccine;
+  List<DateTime?> _selectedDates = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final defaultDate = todayDate().add(const Duration(days: 30));
+    _nextVaccine = defaultDate;
+    _selectedDates = [defaultDate];
+  }
 
   @override
   void dispose() {
@@ -280,75 +290,147 @@ class _CompleteVisitDialogState extends State<_CompleteVisitDialog> {
     super.dispose();
   }
 
-  Future<void> _pickDate() async {
-    final today = todayDate();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _nextVaccine ?? today.add(const Duration(days: 30)),
-      firstDate: today,
-      lastDate: DateTime(today.year + 5),
-    );
-    if (picked != null) setState(() => _nextVaccine = picked);
-  }
-
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text('Complete visit: ${widget.petName}'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _notes,
-              maxLines: 4,
-              maxLength: 500,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Clinic notes',
-                hintText: 'Findings, treatment, advice...',
-                border: OutlineInputBorder(),
+    final today = todayDate();
+    final initialDate = _nextVaccine ?? today.add(const Duration(days: 30));
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.all(24),
+      child: Container(
+        width: 420,
+        constraints: const BoxConstraints(maxHeight: 650),
+        padding: const EdgeInsets.all(20),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Complete visit: ${widget.petName}',
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: CareTheme.charcoal),
               ),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _pickDate,
-              icon: const Icon(Icons.vaccines_rounded, size: 18),
-              label: Text(
-                _nextVaccine == null
-                    ? 'Set next vaccine date (optional)'
-                    : 'Next vaccine: ${formatCareDate(_nextVaccine!)}',
+              const SizedBox(height: 16),
+              TextField(
+                controller: _notes,
+                maxLines: 3,
+                maxLength: 500,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Clinic notes',
+                  hintText: 'Findings, treatment, advice...',
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Next Vaccine Due Date',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: CareTheme.charcoal),
+                  ),
+                  if (_nextVaccine != null)
+                    TextButton(
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      onPressed: () {
+                        setState(() {
+                          _nextVaccine = null;
+                          _selectedDates = [];
+                        });
+                      },
+                      child: const Text('Clear', style: TextStyle(color: Colors.red, fontSize: 12)),
+                    ),
+                ],
+              ),
+              if (_nextVaccine != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: CareTheme.sageGreen.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: CareTheme.sageGreen),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.vaccines_rounded, size: 16, color: CareTheme.deepOlive),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Selected: ${formatCareDate(_nextVaccine!)} (${_nextVaccine!.difference(today).inDays} days)',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: CareTheme.deepOlive,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 4),
+              SizedBox(
+                height: 320,
+                width: double.maxFinite,
+                child: CalendarDatePicker2(
+                  config: CalendarDatePicker2Config(
+                    calendarType: CalendarDatePicker2Type.single,
+                    selectedDayHighlightColor: CareTheme.deepOlive,
+                    selectedDayTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    dayTextStyle: const TextStyle(color: CareTheme.charcoal),
+                    controlsTextStyle: const TextStyle(color: CareTheme.charcoal, fontWeight: FontWeight.w600),
+                    centerAlignModePicker: true,
+                    firstDayOfWeek: 1,
+                    firstDate: today,
+                    lastDate: DateTime(today.year + 5),
+                    currentDate: initialDate,
+                    disableModePicker: true,
+                  ),
+                  value: _selectedDates,
+                  onValueChanged: (dates) {
+                    setState(() {
+                      _selectedDates = dates;
+                      _nextVaccine = dates.isNotEmpty ? dates.first : null;
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: CareTheme.deepOlive,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () {
+                      final notes = _notes.text.trim();
+                      Navigator.pop(
+                        context,
+                        _VisitSummary(
+                          notes: notes.isEmpty ? null : notes,
+                          nextVaccineDue: _nextVaccine == null
+                              ? null
+                              : formatCareDate(_nextVaccine!),
+                        ),
+                      );
+                    },
+                    child: const Text('Mark Completed'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: CareTheme.deepOlive,
-            foregroundColor: Colors.white,
-          ),
-          onPressed: () {
-            final notes = _notes.text.trim();
-            Navigator.pop(
-              context,
-              _VisitSummary(
-                notes: notes.isEmpty ? null : notes,
-                nextVaccineDue: _nextVaccine == null
-                    ? null
-                    : formatCareDate(_nextVaccine!),
-              ),
-            );
-          },
-          child: const Text('Mark Completed'),
-        ),
-      ],
     );
   }
 }

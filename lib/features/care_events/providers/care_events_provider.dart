@@ -431,7 +431,11 @@ final appointmentsProvider =
 
 class AppointmentsNotifier extends AsyncNotifier<List<Appointment>> {
   @override
-  Future<List<Appointment>> build() => _fetchAppointments();
+  Future<List<Appointment>> build() {
+    // Watch auth state to automatically refetch when user changes (login/logout/switch user)
+    ref.watch(authStateProvider.select((s) => s.firebaseUser?.uid));
+    return _fetchAppointments();
+  }
 
   Future<void> refresh() async {
     state = AsyncData(await _fetchAppointments());
