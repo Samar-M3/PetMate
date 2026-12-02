@@ -43,6 +43,7 @@ import '../../features/nearby/screens/nearby_screen.dart';
 import '../../features/profile/presentation/pages/notification_settings_page.dart';
 import '../../features/care_events/screens/vet_login_screen.dart';
 import '../../features/care_events/screens/vet_home_screen.dart';
+import '../../features/care_events/screens/appointments/my_appointments_screen.dart';
 
 class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -345,6 +346,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/notifications',
         builder: (context, state) => const NotificationSettingsPage(),
+      ),
+      GoRoute(
+        path: '/appointments',
+        builder: (context, state) => const MyAppointmentsScreen(),
+      ),
+      GoRoute(
+        path: '/appointments/:id',
+        builder: (context, state) => const MyAppointmentsScreen(),
       ),
     ],
   );

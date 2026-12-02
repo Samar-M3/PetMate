@@ -45,17 +45,18 @@ async function notifyMatchCreated(matchId: string): Promise<void> {
       category: "matches",
       type: "match_created",
       title: {
-        en: "It's a Match! 🎉",
-        ne: "म्याच भयो! 🎉",
+        en: "New Match!",
+        ne: "नयाँ म्याच!",
       },
       body: {
-        en: `Your pet ${match.petA.name} matched with ${match.petB.name}! Say hello 👋`,
-        ne: `तपाईंको पाल्तु जनावर ${match.petA.name} ${match.petB.name} सँग म्याच भयो! 👋`,
+        en: `${match.petB.name} matched with ${match.petA.name}. Say hello!`,
+        ne: `तपाईंको पाल्तु जनावर ${match.petA.name} ${match.petB.name} सँग म्याच भयो!`,
       },
       data: {
         route: `/chat/${matchId}`,
         matchId,
         otherPetName: match.petB.name,
+        ...(match.petB.imageUrl ? { senderAvatar: match.petB.imageUrl } : {}),
       },
       collapseKey: `match_${matchId}`,
     });
@@ -65,17 +66,18 @@ async function notifyMatchCreated(matchId: string): Promise<void> {
       category: "matches",
       type: "match_created",
       title: {
-        en: "It's a Match! 🎉",
-        ne: "म्याच भयो! 🎉",
+        en: "New Match!",
+        ne: "नयाँ म्याच!",
       },
       body: {
-        en: `Your pet ${match.petB.name} matched with ${match.petA.name}! Say hello 👋`,
-        ne: `तपाईंको पाल्तु जनावर ${match.petB.name} ${match.petA.name} सँग म्याच भयो! 👋`,
+        en: `${match.petA.name} matched with ${match.petB.name}. Say hello!`,
+        ne: `तपाईंको पाल्तु जनावर ${match.petB.name} ${match.petA.name} सँग म्याच भयो!`,
       },
       data: {
         route: `/chat/${matchId}`,
         matchId,
         otherPetName: match.petA.name,
+        ...(match.petA.imageUrl ? { senderAvatar: match.petA.imageUrl } : {}),
       },
       collapseKey: `match_${matchId}`,
     });
@@ -704,18 +706,19 @@ export const recordSwipe = async ({
         category: "requests",
         type: "connection_request",
         title: {
-          en: "New Match Request! 🐾",
-          ne: "नयाँ म्याच अनुरोध! 🐾",
+          en: "New Interest",
+          ne: "नयाँ रुचि",
         },
         body: {
-          en: `${(result as any).swiperPetName} sent your pet a connection request!`,
-          ne: `${(result as any).swiperPetName} ले तपाईंको पाल्तु जनावरलाई अनुरोध पठायो!`,
+          en: `${(result as any).swiperPetName} liked your pet's profile.`,
+          ne: `${(result as any).swiperPetName} ले तपाईंको पाल्तु जनावरको प्रोफाइल मन परायो।`,
         },
         data: {
           route: "/requests",
           senderPetId: (result as any).swiperPetId,
           receiverPetId: (result as any).targetPetId,
         },
+        collapseKey: `interest_${(result as any).swiperPetId}_${(result as any).targetPetId}`,
       });
     } catch (err) {
       console.error("[MatchingService] Notification error for match request:", err);

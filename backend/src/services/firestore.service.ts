@@ -28,6 +28,7 @@ export interface ConversationDocument {
 export interface MediaItemInput {
   kind: "image" | "video";
   publicId: string;
+  url?: string;
   format: string;
   bytes: number;
   width: number;
@@ -182,14 +183,16 @@ export const endConversation = async (
 
 export const deleteConversationCloudinaryAssets = async (conversationId: string): Promise<void> => {
   try {
-    await cloudinary.api.delete_resources_by_prefix(`chat/${conversationId}`, {
-      type: "authenticated",
-      resource_type: "image",
-    });
-    await cloudinary.api.delete_resources_by_prefix(`chat/${conversationId}`, {
-      type: "authenticated",
-      resource_type: "video",
-    });
+    for (const deliveryType of ["upload", "authenticated"] as const) {
+      await cloudinary.api.delete_resources_by_prefix(`chat/${conversationId}`, {
+        type: deliveryType,
+        resource_type: "image",
+      });
+      await cloudinary.api.delete_resources_by_prefix(`chat/${conversationId}`, {
+        type: deliveryType,
+        resource_type: "video",
+      });
+    }
     await cloudinary.api.delete_folder(`chat/${conversationId}`);
   } catch (err) {
     // Non-fatal if folder was empty or already cleaned
@@ -223,6 +226,10 @@ export const deleteCloudinaryAssets = async (
 ): Promise<void> => {
   if (publicIds.length === 0) return;
   try {
+    await cloudinary.api.delete_resources(publicIds, {
+      resource_type: resourceType,
+      type: "upload",
+    });
     await cloudinary.api.delete_resources(publicIds, {
       resource_type: resourceType,
       type: "authenticated",
@@ -261,6 +268,9 @@ export const createMediaMessage = async (
       width: i.width,
       height: i.height,
     };
+    if (i.url) {
+      itemMap.url = i.url;
+    }
     if (i.durationSeconds != null) {
       itemMap.durationSeconds = i.durationSeconds;
     }
@@ -599,7 +609,9 @@ export const getMessageSnapshot = async (
         let signedUrls: Record<string, string> = {};
         if (Array.isArray(data.media)) {
           for (const m of data.media) {
-            if (m.publicId) {
+            if (m.url && typeof m.url === "string") {
+              signedUrls[m.publicId || m.url] = m.url;
+            } else if (m.publicId) {
               signedUrls[m.publicId] = cloudinary.url(m.publicId, {
                 type: "authenticated",
                 sign_url: true,

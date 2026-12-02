@@ -40,9 +40,24 @@ class _MediaViewerPageState extends ConsumerState<MediaViewerPage> {
   }
 
   Future<void> _loadUrls() async {
+    final missingItems = <MediaItem>[];
+    for (int i = 0; i < widget.items.length; i++) {
+      final item = widget.items[i];
+      if (item.hasValidRemoteUrl) {
+        _resolvedUrls[i] = item.url!.trim();
+      } else {
+        missingItems.add(item);
+      }
+    }
+
+    if (missingItems.isEmpty) {
+      if (mounted) setState(() {});
+      return;
+    }
+
     final cache = ref.read(mediaUrlCacheProvider.notifier);
-    final publicIds = widget.items.map((i) => i.publicId).toList();
-    final items = widget.items
+    final publicIds = missingItems.map((i) => i.publicId).toList();
+    final items = missingItems
         .map(
           (i) => {'publicId': i.publicId, 'kind': i.kind, 'thumbnail': false},
         )
@@ -56,6 +71,7 @@ class _MediaViewerPageState extends ConsumerState<MediaViewerPage> {
     if (mounted) {
       setState(() {
         for (int i = 0; i < widget.items.length; i++) {
+          if (_resolvedUrls.containsKey(i)) continue;
           final url = urls[widget.items[i].publicId];
           if (url != null) _resolvedUrls[i] = url;
         }
