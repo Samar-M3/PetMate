@@ -313,46 +313,46 @@ class _BookAppointmentScreenState extends ConsumerState<BookAppointmentScreen> {
                 initialValue: _selectedPet,
                 decoration: _inputDecoration('Select your pet'),
                 isExpanded: true,
+                menuMaxHeight: 300,
                 items: userPets.map((pet) {
                   final imageUrl = pet.effectiveImageUrl;
+                  final subtitle = (pet.animalType != null || pet.breed != null)
+                      ? ' • ${pet.animalType ?? ''}${pet.animalType != null && pet.breed != null ? ' • ' : ''}${pet.breed ?? ''}'
+                      : '';
                   return DropdownMenuItem<PetEntity>(
                     value: pet,
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 16,
-                          backgroundColor: CareTheme.sageGreen,
-                          backgroundImage: (imageUrl != null && imageUrl.isNotEmpty)
-                              ? NetworkImage(imageUrl)
-                              : null,
-                          child: (imageUrl == null || imageUrl.isEmpty)
-                              ? const Icon(Icons.pets, size: 18, color: Colors.white)
-                              : null,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                pet.name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: CareTheme.charcoal),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              if (pet.animalType != null || pet.breed != null)
-                                Text(
-                                  '${pet.animalType ?? ''}${pet.animalType != null && pet.breed != null ? ' • ' : ''}${pet.breed ?? ''}',
-                                  style: const TextStyle(
-                                      fontSize: 12, color: CareTheme.mutedText),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                            ],
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.of(context).size.width - 48,
+                        minHeight: 36,
+                        maxHeight: 36,
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundColor: CareTheme.sageGreen,
+                            backgroundImage: (imageUrl != null && imageUrl.isNotEmpty)
+                                ? NetworkImage(imageUrl)
+                                : null,
+                            child: (imageUrl == null || imageUrl.isEmpty)
+                                ? const Icon(Icons.pets, size: 18, color: Colors.white)
+                                : null,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              pet.name + subtitle,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: CareTheme.charcoal,
+                                  fontSize: 14),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }).toList(),

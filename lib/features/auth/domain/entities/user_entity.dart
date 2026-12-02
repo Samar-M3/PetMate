@@ -90,6 +90,18 @@ class PetEntity {
     }
     return '$years yr $months mo old';
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PetEntity &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          userId == other.userId &&
+          name == other.name;
+
+  @override
+  int get hashCode => id.hashCode ^ userId.hashCode ^ name.hashCode;
 }
 
 class UserEntity {
