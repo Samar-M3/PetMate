@@ -168,7 +168,6 @@ export async function generateUploadSignature(
     timestamp,
     folder,
     public_id: publicId,
-    type: "authenticated",
     eager,
     allowed_formats: allowedFormats.join(","),
   };
@@ -186,7 +185,7 @@ export async function generateUploadSignature(
     folder,
     publicId,
     resourceType: resource_type,
-    type: "authenticated" as const,
+    type: "upload" as const,
     eager,
     allowedFormats,
   };
@@ -224,11 +223,19 @@ export async function validateMediaItems(
 
       const resourceType = item.kind === "video" ? "video" : "image";
 
-      // Verify the resource exists in Cloudinary
-      const resource = await cloudinary.api.resource(publicId, {
-        type: "authenticated",
-        resource_type: resourceType,
-      });
+      // Verify the resource exists in Cloudinary (standard public upload, with fallback to legacy authenticated)
+      let resource: any;
+      try {
+        resource = await cloudinary.api.resource(publicId, {
+          type: "upload",
+          resource_type: resourceType,
+        });
+      } catch {
+        resource = await cloudinary.api.resource(publicId, {
+          type: "authenticated",
+          resource_type: resourceType,
+        });
+      }
 
       // Validate size
       const maxBytes =
@@ -255,13 +262,24 @@ export async function validateMediaItems(
         );
       }
 
+      const secureUrl =
+        typeof resource.secure_url === "string" &&
+        resource.secure_url.startsWith("https://")
+          ? resource.secure_url
+          : undefined;
+
       const mediaItem: MediaItemInput = {
         kind: item.kind,
         publicId,
-        format: item.format,
+        ...(secureUrl ? { url: secureUrl } : {}),
+        format: resource.format || item.format,
         bytes: resource.bytes,
-        width: item.width,
-        height: item.height,
+        width: (typeof resource.width === "number" && resource.width > 0)
+          ? resource.width
+          : item.width,
+        height: (typeof resource.height === "number" && resource.height > 0)
+          ? resource.height
+          : item.height,
       };
 
       if (item.durationSeconds != null) {
@@ -319,18 +337,45 @@ export async function generateDeliveryUrls(
       );
     }
 
-    // Cloudinary delivery URLs must use resource_type "image" or "video" (never "auto").
-    // Video streaming requires resource_type "video".
-    // Images and video poster thumbnails use format jpg/auto.
     const isVideo = kind === "video";
     const resourceType = isVideo ? "video" : "image";
 
+    let deliveryType: "upload" | "authenticated" = "upload";
+    let resource: any = null;
+    try {
+      resource = await cloudinary.api.resource(publicId, {
+        type: "upload",
+        resource_type: resourceType,
+      });
+    } catch {
+      deliveryType = "authenticated";
+      try {
+        resource = await cloudinary.api.resource(publicId, {
+          type: "authenticated",
+          resource_type: resourceType,
+        });
+      } catch {
+        resource = null;
+      }
+    }
+
+    if (
+      deliveryType === "upload" &&
+      !(isVideo && isThumb) &&
+      typeof resource?.secure_url === "string" &&
+      resource.secure_url.startsWith("https://")
+    ) {
+      urls[publicId] = resource.secure_url;
+      continue;
+    }
+
     const options: Record<string, any> = {
-      type: "authenticated",
-      sign_url: true,
+      type: deliveryType,
       secure: true,
       resource_type: resourceType,
-      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      ...(resource?.format ? { format: resource.format } : {}),
+      ...(resource?.version ? { version: resource.version } : {}),
+      ...(deliveryType === "authenticated" ? { sign_url: true } : {}),
     };
 
     if (isVideo && isThumb) {
@@ -340,8 +385,8 @@ export async function generateDeliveryUrls(
       ];
     }
 
-    const signedUrl = cloudinary.url(publicId, options);
-    urls[publicId] = signedUrl;
+    const deliveryUrl = cloudinary.url(publicId, options);
+    urls[publicId] = deliveryUrl;
   }
 
   return urls;
@@ -460,16 +505,17 @@ export async function notifyChatMessage(
     include: { profile: true },
   });
   const senderName = callerUser?.profile?.fullName || callerUser?.email?.split("@")[0] || "Pet parent";
+  const senderAvatar = callerUser?.profile?.avatarUrl || callerUser?.profile?.imageUrl || "";
 
   let bodyText = "New message";
   if (msgData.type === "media" || (Array.isArray(msgData.media) && msgData.media.length > 0)) {
     const mediaList = msgData.media || [];
     if (mediaList.length === 1) {
-      bodyText = mediaList[0].isVideo ? "Video" : "Photo";
+      bodyText = mediaList[0].isVideo ? "Sent a video" : "Sent a photo";
     } else if (mediaList.length > 1) {
-      bodyText = `${mediaList.length} photos`;
+      bodyText = `Sent ${mediaList.length} photos`;
     } else {
-      bodyText = "Photo";
+      bodyText = "Sent a photo";
     }
   } else if (typeof msgData.text === "string") {
     const trimmed = msgData.text.trim();
@@ -487,6 +533,8 @@ export async function notifyChatMessage(
       conversationId,
       messageId,
       senderUid: callerFirebaseUid,
+      senderName,
+      ...(senderAvatar ? { senderAvatar } : {}),
     },
     collapseKey: conversationId,
   });

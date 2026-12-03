@@ -15,6 +15,8 @@ import veterinariansRoutes from "./modules/veterinarians/veterinarians.routes.ts
 import sellersRoutes from "./modules/sellers/sellers.routes.ts";
 import appointmentsRoutes from "./modules/appointments/appointments.routes.ts";
 import { devicesRouter, notificationsRouter } from "./modules/notifications/notifications.routes.ts";
+import ownersRoutes from "./modules/owners/owners.routes.ts";
+import meetupRoutes from "./modules/meetups/meetup.routes.ts";
 import { errorHandler, AppError } from "./middleware/errorHandler.ts";
 import { sendSuccess } from "./utils/apiResponse.ts";
 
@@ -88,6 +90,9 @@ app.use("/api/v1/auth", authRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/v1/users", usersRoutes);
 
+app.use("/api/owners", ownersRoutes);
+app.use("/api/v1/owners", ownersRoutes);
+
 app.use("/api/profile", profileRoutes);
 app.use("/api/v1/profile", profileRoutes);
 
@@ -126,6 +131,9 @@ app.use("/api/v1/devices", devicesRouter);
 
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/v1/notifications", notificationsRouter);
+
+app.use("/api/meetups", meetupRoutes);
+app.use("/api/v1/meetups", meetupRoutes);
 
 app.use("/api", matchingRoutes);
 app.use("/api/v1", matchingRoutes);

@@ -101,9 +101,7 @@ class RegStep4HealthVetState extends ConsumerState<RegStep4HealthVet> {
 
       final asset = await ref.read(registrationServiceProvider).uploadPrivateImage(
             bytes: bytes,
-            filename: picked.name.isNotEmpty
-                ? picked.name
-                : 'vet_record_${DateTime.now().millisecondsSinceEpoch}.jpg',
+            filename: 'vet_record_${DateTime.now().millisecondsSinceEpoch}.jpg',
           );
 
       if (mounted) {

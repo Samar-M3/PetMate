@@ -1,10 +1,13 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/breeds.dart';
+import '../../../../core/services/pet_image_validation_service.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../onboarding/data/onboarding_models.dart';
 import '../../data/registration_service.dart';
@@ -32,6 +35,10 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
 
   List<PetPhotoItem> _photos = [];
   bool _isUploadingPhoto = false;
+  bool _isValidatingPhoto = false;
+  PetImageValidationResult? _validationResult;
+  String? _validatedForAnimalType;
+  final Map<String, ({File? file, Uint8List? bytes})> _localPhotoCache = {};
   final ImagePicker _picker = ImagePicker();
 
   @override
@@ -47,7 +54,7 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
       text: pet != null && pet.ageYears > 0 ? pet.ageYears.toString() : '',
     );
     _monthsController = TextEditingController(
-      text: pet != null && pet.ageMonths > 0 ? pet.ageMonths.toString() : '',
+      text: (pet?.ageMonths ?? 0).toString(),
     );
 
     if (pet != null && pet.species.isNotEmpty) {
@@ -79,8 +86,81 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
     return PetSpeciesConstants.breedsForSpecies(_selectedSpecies);
   }
 
+  String get _effectiveAnimalType {
+    if (_selectedSpecies == 'Other') {
+      final custom = _speciesOtherController.text.trim();
+      return custom.isNotEmpty ? custom : 'Other';
+    }
+    return _selectedSpecies;
+  }
+
+  Future<void> _revalidateExistingPhotosForSpecies() async {
+    final targetAnimal = _effectiveAnimalType;
+    if (_photos.isEmpty) {
+      setState(() {
+        _validationResult = null;
+        _validatedForAnimalType = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _isValidatingPhoto = true;
+      _validationResult = null;
+    });
+
+    final validator = ref.read(petImageValidationServiceProvider);
+    final kept = <PetPhotoItem>[];
+    PetImageValidationResult? lastFailure;
+    PetImageValidationResult? lastSuccess;
+    var removedUncached = 0;
+
+    for (final photo in _photos) {
+      final cached = _localPhotoCache[photo.url];
+      if (cached == null) {
+        removedUncached++;
+        continue;
+      }
+      final result = await validator.validatePetImage(
+        imageFile: cached.file,
+        imageBytes: cached.bytes,
+        selectedAnimalType: targetAnimal,
+      );
+      if (!mounted) return;
+      if (result.isValid) {
+        kept.add(photo);
+        lastSuccess = result;
+      } else {
+        _localPhotoCache.remove(photo.url);
+        lastFailure = result;
+      }
+    }
+
+    for (var i = 0; i < kept.length; i++) {
+      kept[i] = kept[i].copyWith(position: i, isPrimary: i == 0);
+    }
+
+    setState(() {
+      _photos = kept;
+      _isValidatingPhoto = false;
+      _validationResult = lastFailure ?? lastSuccess;
+      _validatedForAnimalType = kept.isNotEmpty ? targetAnimal : null;
+    });
+
+    if (removedUncached > 0 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please re-upload your pet photo(s) for the newly selected animal type.'),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+    }
+  }
+
   Future<void> _pickAndUploadPhoto() async {
-    if (_photos.length >= 6) {
+    if (_isUploadingPhoto || _isValidatingPhoto) return;
+    final remainingSlots = 6 - _photos.length;
+    if (remainingSlots <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Maximum 6 photos allowed.')),
       );
@@ -88,51 +168,120 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
     }
 
     try {
-      final picked = await _picker.pickImage(
-        source: ImageSource.gallery,
+      final pickedFiles = await _picker.pickMultiImage(
         maxWidth: 1280,
         maxHeight: 1280,
         imageQuality: 80,
       );
 
-      if (picked == null) return;
+      if (pickedFiles.isEmpty) return;
 
-      final bytes = await picked.readAsBytes();
-      if (bytes.lengthInBytes > 5 * 1024 * 1024) {
+      final selectedFiles = pickedFiles.take(remainingSlots).toList();
+      if (pickedFiles.length > remainingSlots && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Only $remainingSlots more ${remainingSlots == 1 ? 'photo' : 'photos'} can be added (max 6).',
+            ),
+          ),
+        );
+      }
+
+      final targetAnimal = _effectiveAnimalType;
+      final validator = ref.read(petImageValidationServiceProvider);
+      final service = ref.read(registrationServiceProvider);
+      final uploadedItems = <PetPhotoItem>[];
+      var skippedOversized = 0;
+      PetImageValidationResult? lastValidation;
+
+      setState(() {
+        _isValidatingPhoto = true;
+        _validationResult = null;
+      });
+
+      for (final picked in selectedFiles) {
+        final bytes = await picked.readAsBytes();
+        if (bytes.lengthInBytes > 5 * 1024 * 1024) {
+          skippedOversized++;
+          continue;
+        }
+
+        final file = !kIsWeb ? File(picked.path) : null;
+        final validation = await validator.validatePetImage(
+          imageFile: file,
+          imageBytes: bytes,
+          selectedAnimalType: targetAnimal,
+        );
+        lastValidation = validation;
+
+        if (!validation.isValid) {
+          continue;
+        }
+
         if (mounted) {
+          setState(() {
+            _isValidatingPhoto = false;
+            _isUploadingPhoto = true;
+          });
+        }
+
+        final asset = await service.uploadImage(
+          bytes: bytes,
+          filename: picked.name.isNotEmpty ? picked.name : 'pet_photo.jpg',
+          folder: 'pets',
+        );
+
+        _localPhotoCache[asset.url] = (file: file, bytes: bytes);
+        final nextIndex = _photos.length + uploadedItems.length;
+        uploadedItems.add(PetPhotoItem(
+          url: asset.url,
+          publicId: asset.publicId,
+          position: nextIndex,
+          isPrimary: nextIndex == 0,
+        ));
+
+        if (mounted) {
+          setState(() {
+            _isUploadingPhoto = false;
+            _isValidatingPhoto = true;
+          });
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _photos.addAll(uploadedItems);
+          for (int i = 0; i < _photos.length; i++) {
+            _photos[i] = _photos[i].copyWith(
+              position: i,
+              isPrimary: i == 0,
+            );
+          }
+          _isValidatingPhoto = false;
+          _isUploadingPhoto = false;
+          _validationResult = lastValidation;
+          if (uploadedItems.isNotEmpty) {
+            _validatedForAnimalType = targetAnimal;
+          }
+        });
+
+        if (skippedOversized > 0) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Image must be under 5 MB.'),
+            SnackBar(
+              content: Text(
+                '$skippedOversized ${skippedOversized == 1 ? 'image was' : 'images were'} skipped (must be under 5 MB).',
+              ),
               backgroundColor: AppColors.error,
             ),
           );
         }
-        return;
-      }
-
-      setState(() => _isUploadingPhoto = true);
-
-      final asset = await ref.read(registrationServiceProvider).uploadImage(
-            bytes: bytes,
-            filename: picked.name.isNotEmpty ? picked.name : 'pet_photo.jpg',
-            folder: 'pets',
-          );
-
-      if (mounted) {
-        setState(() {
-          final isFirst = _photos.isEmpty;
-          _photos.add(PetPhotoItem(
-            url: asset.url,
-            publicId: asset.publicId,
-            position: _photos.length,
-            isPrimary: isFirst,
-          ));
-          _isUploadingPhoto = false;
-        });
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isUploadingPhoto = false);
+        setState(() {
+          _isValidatingPhoto = false;
+          _isUploadingPhoto = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to upload photo: $e'),
@@ -156,8 +305,8 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
   }
 
   void _reorderPhotos(int oldIndex, int newIndex) {
+    if (oldIndex == newIndex) return;
     setState(() {
-      if (oldIndex < newIndex) newIndex -= 1;
       final item = _photos.removeAt(oldIndex);
       _photos.insert(newIndex, item);
       for (int i = 0; i < _photos.length; i++) {
@@ -184,6 +333,9 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
 
     final years = int.tryParse(_yearsController.text.trim()) ?? 0;
     final months = int.tryParse(_monthsController.text.trim()) ?? 0;
+    if (_monthsController.text.trim().isEmpty) {
+      _monthsController.text = '0';
+    }
 
     if (years == 0 && months == 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -195,10 +347,34 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
       return;
     }
 
-    if (_photos.isEmpty) {
+    if (_isValidatingPhoto) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please add at least 1 photo of your pet.'),
+          content: Text('Please wait while we verify your pet\'s photo.'),
+          backgroundColor: AppColors.warning,
+        ),
+      );
+      return;
+    }
+
+    if (_photos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _validationResult != null && !_validationResult!.isValid
+                ? _validationResult!.message
+                : 'Please add at least 1 valid photo of your pet.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    if (_validationResult != null && !_validationResult!.isValid && _validatedForAnimalType != _effectiveAnimalType) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_validationResult!.message),
           backgroundColor: AppColors.error,
         ),
       );
@@ -247,7 +423,7 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
 
           // Species Dropdown
           DropdownButtonFormField<String>(
-            value: _selectedSpecies,
+            initialValue: _selectedSpecies,
             decoration: const InputDecoration(
               labelText: 'Species *',
               prefixIcon: Icon(Icons.category_outlined, color: AppColors.primary),
@@ -256,12 +432,13 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
                 .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                 .toList(),
             onChanged: (val) {
-              if (val != null) {
+              if (val != null && val != _selectedSpecies) {
                 setState(() {
                   _selectedSpecies = val;
                   final breeds = PetSpeciesConstants.breedsForSpecies(val);
                   _selectedBreed = breeds.isNotEmpty ? breeds.first : 'Mixed';
                 });
+                _revalidateExistingPhotosForSpecies();
               }
             },
           ),
@@ -283,7 +460,7 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
           // Breed Dropdown
           if (_currentBreedList.isNotEmpty)
             DropdownButtonFormField<String>(
-              value: _currentBreedList.contains(_selectedBreed)
+              initialValue: _currentBreedList.contains(_selectedBreed)
                   ? _selectedBreed
                   : _currentBreedList.first,
               decoration: const InputDecoration(
@@ -328,6 +505,7 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
                 child: _GenderCard(
                   title: 'Male',
                   icon: Icons.male_rounded,
+                  selectedIconColor: Colors.lightBlue,
                   isSelected: _selectedGender == 'MALE',
                   onTap: () => setState(() => _selectedGender = 'MALE'),
                 ),
@@ -337,6 +515,7 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
                 child: _GenderCard(
                   title: 'Female',
                   icon: Icons.female_rounded,
+                  selectedIconColor: Colors.pink.shade300,
                   isSelected: _selectedGender == 'FEMALE',
                   onTap: () => setState(() => _selectedGender = 'FEMALE'),
                 ),
@@ -420,7 +599,7 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'The first photo will be your pet\'s primary cover photo.',
+            'The first photo is your pet\'s primary cover photo. Hold and drag to reorder.',
             style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
           const SizedBox(height: 12),
@@ -438,7 +617,9 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
               if (index == _photos.length) {
                 // Add photo tile
                 return InkWell(
-                  onTap: _isUploadingPhoto ? null : _pickAndUploadPhoto,
+                  onTap: (_isUploadingPhoto || _isValidatingPhoto)
+                      ? null
+                      : _pickAndUploadPhoto,
                   borderRadius: BorderRadius.circular(14),
                   child: Container(
                     decoration: BoxDecoration(
@@ -450,7 +631,7 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
                         width: 1.5,
                       ),
                     ),
-                    child: _isUploadingPhoto
+                    child: (_isUploadingPhoto || _isValidatingPhoto)
                         ? const Center(
                             child: SizedBox(
                               width: 24,
@@ -478,57 +659,197 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
               }
 
               final photo = _photos[index];
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: AppNetworkImage(
-                      imageUrl: photo.url,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                  if (index == 0)
-                    Positioned(
-                      bottom: 4,
-                      left: 4,
-                      right: 4,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryDark.withValues(alpha: 0.85),
-                          borderRadius: BorderRadius.circular(6),
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  final tileSize = constraints.maxWidth;
+                  return DragTarget<int>(
+                    onWillAcceptWithDetails: (details) => details.data != index,
+                    onAcceptWithDetails: (details) =>
+                        _reorderPhotos(details.data, index),
+                    builder: (context, candidateData, rejectedData) {
+                      final isHovered = candidateData.isNotEmpty;
+                      final tileContent = Container(
+                        decoration: isHovered
+                            ? BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: AppColors.primary,
+                                  width: 2.5,
+                                ),
+                              )
+                            : null,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: AppNetworkImage(
+                                imageUrl: photo.url,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            if (index == 0)
+                              Positioned(
+                                bottom: 4,
+                                left: 4,
+                                right: 4,
+                                child: Container(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primaryDark
+                                        .withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text(
+                                    'Primary',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Positioned(
+                              top: 4,
+                              right: 4,
+                              child: GestureDetector(
+                                onTap: () => _removePhoto(index),
+                                child: Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: const BoxDecoration(
+                                    color: Colors.black54,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.close,
+                                    color: Colors.white,
+                                    size: 14,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        child: const Text(
-                          'Primary',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                      );
+
+                      return LongPressDraggable<int>(
+                        data: index,
+                        feedback: Material(
+                          elevation: 8,
+                          borderRadius: BorderRadius.circular(14),
+                          color: Colors.transparent,
+                          child: SizedBox(
+                            width: tileSize * 1.05,
+                            height: tileSize * 1.05,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: AppNetworkImage(
+                                imageUrl: photo.url,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  Positioned(
-                    top: 4,
-                    right: 4,
-                    child: GestureDetector(
-                      onTap: () => _removePhoto(index),
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: const BoxDecoration(
-                          color: Colors.black54,
-                          shape: BoxShape.circle,
+                        childWhenDragging: Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.inputFill,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppColors.primaryLight,
+                              width: 1.5,
+                            ),
+                          ),
+                          child: Opacity(
+                            opacity: 0.3,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(13),
+                              child: AppNetworkImage(
+                                imageUrl: photo.url,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
                         ),
-                        child: const Icon(Icons.close, color: Colors.white, size: 14),
+                        child: tileContent,
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
+          if (_isValidatingPhoto) ...[
+            const SizedBox(height: 12),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.primary,
+                  ),
+                ),
+                SizedBox(width: 8),
+                Text(
+                  'Checking your pet\'s photo...',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ] else if (_validationResult != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: (_validationResult!.isValid
+                        ? AppColors.success
+                        : AppColors.error)
+                    .withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: (_validationResult!.isValid
+                          ? AppColors.success
+                          : AppColors.error)
+                      .withValues(alpha: 0.28),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    _validationResult!.isValid
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.error_outline_rounded,
+                    size: 18,
+                    color: _validationResult!.isValid
+                        ? AppColors.success
+                        : AppColors.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _validationResult!.message,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.35,
+                        color: _validationResult!.isValid
+                            ? AppColors.success
+                            : AppColors.error,
                       ),
                     ),
                   ),
                 ],
-              );
-            },
-          ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
         ],
       ),
@@ -539,12 +860,14 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
 class _GenderCard extends StatelessWidget {
   final String title;
   final IconData icon;
+  final Color selectedIconColor;
   final bool isSelected;
   final VoidCallback onTap;
 
   const _GenderCard({
     required this.title,
     required this.icon,
+    required this.selectedIconColor,
     required this.isSelected,
     required this.onTap,
   });
@@ -571,7 +894,7 @@ class _GenderCard extends StatelessWidget {
           children: [
             Icon(
               icon,
-              color: isSelected ? AppColors.primary : AppColors.textSecondary,
+              color: isSelected ? selectedIconColor : AppColors.textSecondary,
               size: 22,
             ),
             const SizedBox(width: 8),

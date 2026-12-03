@@ -27,7 +27,7 @@ class _ShopCheckoutPageState extends ConsumerState<ShopCheckoutPage> {
 
   String? _selectedSavedAddressId;
   String _paymentMethod = 'CASH_ON_DELIVERY';
-  String _deliveryMethod = 'STANDARD';
+  final String _deliveryMethod = 'STANDARD';
 
   @override
   void initState() {
@@ -806,27 +806,32 @@ class _ShopCheckoutPageState extends ConsumerState<ShopCheckoutPage> {
                           ),
                           const Divider(color: AppColors.border),
                           const SizedBox(height: 4),
-                          RadioListTile<String>(
-                            value: 'CASH_ON_DELIVERY',
+                          RadioGroup<String>(
                             groupValue: _paymentMethod,
-                            activeColor: AppColors.primary,
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text(
-                              'Cash on Delivery (COD)',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() => _paymentMethod = val);
+                              }
+                            },
+                            child: const RadioListTile<String>(
+                              value: 'CASH_ON_DELIVERY',
+                              activeColor: AppColors.primary,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                'Cash on Delivery (COD)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              subtitle: Text(
+                                'Pay when your order arrives at your doorstep. No advance online payment required.',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                             ),
-                            subtitle: const Text(
-                              'Pay when your order arrives at your doorstep. No advance online payment required.',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            onChanged: (val) =>
-                                setState(() => _paymentMethod = val!),
                           ),
                         ],
                       ),
