@@ -49,6 +49,8 @@ class DiscoveryState {
   final int forYouCurrentIndex;
   final bool isForYouLoading;
   final LikeSuccessEvent? likeSuccessEvent;
+  // Search/breed filter
+  final String? breedFilter;
 
   const DiscoveryState({
     this.pets = const [],
@@ -70,6 +72,7 @@ class DiscoveryState {
     this.forYouCurrentIndex = 0,
     this.isForYouLoading = false,
     this.likeSuccessEvent,
+    this.breedFilter,
   });
 
   DiscoveryPet? get currentPet {
@@ -132,6 +135,8 @@ class DiscoveryState {
     bool? isForYouLoading,
     LikeSuccessEvent? likeSuccessEvent,
     bool clearLikeEvent = false,
+    String? breedFilter,
+    bool clearBreedFilter = false,
   }) {
     return DiscoveryState(
       pets: pets ?? this.pets,
@@ -157,6 +162,7 @@ class DiscoveryState {
       likeSuccessEvent: clearLikeEvent
           ? null
           : (likeSuccessEvent ?? this.likeSuccessEvent),
+      breedFilter: clearBreedFilter ? null : (breedFilter ?? this.breedFilter),
     );
   }
 }
@@ -172,6 +178,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   }
 
   Future<void> loadInitial(String petId) async {
+    final breedFilter = state.breedFilter;
     state = state.copyWith(
       activePetId: petId,
       isLoading: true,
@@ -188,7 +195,11 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     );
 
     try {
-      final result = await _repository.getDiscover(petId: petId, limit: 10);
+      final result = await _repository.getDiscover(
+        petId: petId,
+        limit: 10,
+        breed: breedFilter,
+      );
       if (state.activePetId != petId) return;
       state = state.copyWith(
         isLoading: false,
@@ -212,6 +223,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   }
 
   Future<void> loadForYou(String petId, String species) async {
+    final breedFilter = state.breedFilter;
     state = state.copyWith(
       activePetId: petId,
       isForYouLoading: true,
@@ -227,6 +239,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
         petId: petId,
         limit: 10,
         species: species,
+        breed: breedFilter,
       );
       state = state.copyWith(
         isForYouLoading: false,
@@ -251,6 +264,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
   Future<void> _prefetchNextPage() async {
     final petId = state.activePetId;
     final cursor = state.nextCursor;
+    final breedFilter = state.breedFilter;
 
     if (petId == null ||
         cursor == null ||
@@ -266,6 +280,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
         petId: petId,
         cursor: cursor,
         limit: 10,
+        breed: breedFilter,
       );
 
       final combined = List<DiscoveryPet>.from(state.pets)..addAll(result.pets);
@@ -288,6 +303,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
     final petId = state.activePetId;
     final cursor = state.forYouNextCursor;
     final species = state.forYouSpecies;
+    final breedFilter = state.breedFilter;
 
     if (petId == null ||
         cursor == null ||
@@ -304,6 +320,7 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
         cursor: cursor,
         limit: 10,
         species: species,
+        breed: breedFilter,
       );
 
       final combined = List<DiscoveryPet>.from(state.forYouPets)..addAll(result.pets);
@@ -341,6 +358,32 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
       }
     }
     state = state.copyWith(currentFilter: filter);
+  }
+
+  /// Set breed filter for search and reload the deck
+  void setBreedFilter(String? breed) {
+    final trimmed = breed?.trim();
+    final hasFilter = trimmed != null && trimmed.isNotEmpty;
+    
+    if (state.breedFilter == trimmed) return;
+    
+    state = state.copyWith(
+      breedFilter: hasFilter ? trimmed : null,
+      clearBreedFilter: !hasFilter,
+    );
+    
+    // Reload the current deck with the new filter
+    final activePetId = state.activePetId;
+    if (activePetId != null) {
+      if (state.currentFilter == DiscoveryFilter.forYou) {
+        final species = state.forYouSpecies;
+        if (species != null) {
+          loadForYou(activePetId, species);
+        }
+      } else {
+        loadInitial(activePetId);
+      }
+    }
   }
 
   void swipeRight() {
