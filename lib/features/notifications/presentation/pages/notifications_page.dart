@@ -464,6 +464,14 @@ class _NotificationTile extends StatelessWidget {
   }
 
   _NotificationVisuals _visualsFor(AppNotification n) {
+    if (n.category == 'meetups' || n.type.startsWith('meetup_')) {
+      return _NotificationVisuals(
+        icon: Icons.calendar_month_rounded,
+        accentColor: AppColors.primaryDark,
+        backgroundColor: AppColors.primary.withValues(alpha: 0.14),
+        label: 'Meetup',
+      );
+    }
     if (n.type == 'appointment_status' || n.type.startsWith('appointment')) {
       return _NotificationVisuals(
         icon: Icons.medical_services_rounded,

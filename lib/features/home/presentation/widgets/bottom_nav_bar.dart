@@ -8,6 +8,7 @@ class PetMateBottomNavBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onItemSelected;
   final int pendingRequestsCount;
+  final int pendingMeetupsCount;
   final String? avatarUrl;
   final String profileInitial;
 
@@ -25,6 +26,7 @@ class PetMateBottomNavBar extends StatelessWidget {
     required this.selectedIndex,
     required this.onItemSelected,
     this.pendingRequestsCount = 0,
+    this.pendingMeetupsCount = 0,
     this.avatarUrl,
     this.profileInitial = 'P',
     this.profileItemKey,
@@ -77,12 +79,19 @@ class PetMateBottomNavBar extends StatelessWidget {
               ),
               _buildNavItem(
                 index: 2,
+                icon: Icons.calendar_month_outlined,
+                activeIcon: Icons.calendar_month_rounded,
+                label: 'Meetups',
+                badgeCount: pendingMeetupsCount,
+              ),
+              _buildNavItem(
+                index: 3,
                 icon: Icons.storefront_outlined,
                 activeIcon: Icons.storefront_rounded,
                 label: 'Shop',
               ),
               _buildNavItem(
-                index: 3,
+                index: 4,
                 icon: Icons.medical_services_outlined,
                 activeIcon: Icons.medical_services_rounded,
                 label: 'Vets',
@@ -90,10 +99,10 @@ class PetMateBottomNavBar extends StatelessWidget {
               Expanded(
                 child: _ProfileNavItem(
                   itemKey: profileItemKey,
-                  isSelected: selectedIndex == 4,
+                  isSelected: selectedIndex == 5,
                   avatarUrl: avatarUrl,
                   profileInitial: profileInitial,
-                  onTap: () => onItemSelected(4),
+                  onTap: () => onItemSelected(5),
                   onLongPressStart: onProfileLongPressStart,
                   onLongPressMove: onProfileLongPressMove,
                   onLongPressEnd: onProfileLongPressEnd,
@@ -142,7 +151,7 @@ class PetMateBottomNavBar extends StatelessWidget {
                   duration: const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
+                    horizontal: 10,
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(

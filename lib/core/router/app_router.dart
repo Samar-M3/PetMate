@@ -44,6 +44,8 @@ import '../../features/profile/presentation/pages/notification_settings_page.dar
 import '../../features/care_events/screens/vet_login_screen.dart';
 import '../../features/care_events/screens/vet_home_screen.dart';
 import '../../features/care_events/screens/appointments/my_appointments_screen.dart';
+import '../../features/meetups/presentation/pages/meetups_page.dart';
+import '../../features/meetups/presentation/pages/meetup_details_page.dart';
 
 class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -354,6 +356,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/appointments/:id',
         builder: (context, state) => const MyAppointmentsScreen(),
+      ),
+      GoRoute(
+        path: '/meetups',
+        builder: (context, state) => const MeetupsPage(),
+      ),
+      GoRoute(
+        path: '/meetups/:id',
+        builder: (context, state) => MeetupDetailsPage(
+          meetupId: state.pathParameters['id'] ?? '',
+        ),
       ),
     ],
   );
