@@ -43,6 +43,7 @@ class MatchingRepository {
     String? cursor,
     int limit = 10,
     String? species,
+    String? breed,
   }) async {
     final queryParams = <String, dynamic>{'petId': petId, 'limit': limit};
     if (cursor != null && cursor.isNotEmpty) {
@@ -50,6 +51,9 @@ class MatchingRepository {
     }
     if (species != null && species.isNotEmpty) {
       queryParams['species'] = species;
+    }
+    if (breed != null && breed.isNotEmpty) {
+      queryParams['breed'] = breed;
     }
 
     final response = await _apiClient.get(
