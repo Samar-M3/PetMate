@@ -85,6 +85,18 @@ class RegStep4HealthVetState extends ConsumerState<RegStep4HealthVet> {
       if (picked == null) return;
 
       final bytes = await picked.readAsBytes();
+      if (bytes.lengthInBytes > 5 * 1024 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Vet record image must be under 5 MB.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+        return;
+      }
+
       setState(() => _isUploadingRecord = true);
 
       final asset = await ref.read(registrationServiceProvider).uploadPrivateImage(
