@@ -21,6 +21,7 @@ import '../widgets/date_separator.dart';
 import '../widgets/matched_pair_avatar.dart';
 import 'media_preview_page.dart';
 import '../widgets/message_status_widget.dart';
+import '../../../meetups/presentation/pages/schedule_meetup_page.dart';
 import 'media_viewer_page.dart';
 
 class ChatDetailPage extends ConsumerStatefulWidget {
@@ -1221,10 +1222,41 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage>
         ),
       ),
       actions: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: TextButton.icon(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ScheduleMeetupPage(match: match),
+                ),
+              );
+            },
+            style: TextButton.styleFrom(
+              backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+              foregroundColor: AppColors.primaryDark,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+            icon: const Icon(Icons.calendar_month_rounded, size: 16),
+            label: const Text(
+              'Meetup',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
         PopupMenuButton<String>(
           icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
           onSelected: (val) {
-            if (val == 'pet_info') {
+            if (val == 'schedule_meetup') {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ScheduleMeetupPage(match: match),
+                ),
+              );
+            } else if (val == 'pet_info') {
               context.push('/pet/${match.otherPet.id}');
             } else if (val == 'owner_info') {
               context.push('/owner/${match.otherOwner.id}');
@@ -1239,6 +1271,16 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage>
             }
           },
           itemBuilder: (ctx) => [
+            const PopupMenuItem(
+              value: 'schedule_meetup',
+              child: Row(
+                children: [
+                  Icon(Icons.calendar_month_rounded, size: 18, color: AppColors.primary),
+                  SizedBox(width: 10),
+                  Text('Schedule a Meetup'),
+                ],
+              ),
+            ),
             const PopupMenuItem(
               value: 'privacy',
               child: Row(

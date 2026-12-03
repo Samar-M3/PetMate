@@ -165,6 +165,14 @@ class FcmService {
       );
       await androidPlugin.createNotificationChannel(
         const AndroidNotificationChannel(
+          'meetups',
+          'Meetups',
+          description: 'Notifications for pet meetup invitations and updates',
+          importance: Importance.high,
+        ),
+      );
+      await androidPlugin.createNotificationChannel(
+        const AndroidNotificationChannel(
           'orders',
           'Orders & Shop',
           description: 'Notifications for shop orders and deliveries',
@@ -276,6 +284,7 @@ class FcmService {
     final isHighImportance =
         channelId == 'messages' ||
         channelId == 'requests_matches' ||
+        channelId == 'meetups' ||
         channelId == 'vet_updates';
 
     final avatarUrl = message.data['senderAvatar']?.toString();
@@ -409,6 +418,8 @@ class FcmService {
       case 'requests':
       case 'matches':
         return 'requests_matches';
+      case 'meetups':
+        return 'meetups';
       case 'orders':
         return 'orders';
       case 'system':
@@ -423,6 +434,8 @@ class FcmService {
         return 'Chat Messages';
       case 'requests_matches':
         return 'Matches & Requests';
+      case 'meetups':
+        return 'Meetups';
       case 'vet_updates':
         return 'Vet Appointments';
       case 'orders':

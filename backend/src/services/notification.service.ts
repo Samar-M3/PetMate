@@ -13,6 +13,7 @@ export type NotificationCategory =
   | "messages"
   | "requests"
   | "matches"
+  | "meetups"
   | "orders"
   | "system";
 
@@ -68,6 +69,8 @@ export function getChannelIdForCategory(
     case "requests":
     case "matches":
       return "requests_matches";
+    case "meetups":
+      return "meetups";
     case "orders":
       return "orders";
     case "system":
@@ -283,6 +286,7 @@ export class NotificationService {
       options.category === "messages" ||
       options.category === "matches" ||
       options.category === "requests" ||
+      options.category === "meetups" ||
       channelId === "vet_updates";
 
     // Group device tokens by locale so title/body match the device language

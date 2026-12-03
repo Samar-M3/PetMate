@@ -16,6 +16,8 @@ import '../providers/discovery_provider.dart';
 import '../providers/requests_provider.dart';
 import '../../data/repositories/matching_repository.dart';
 import '../../../chat/presentation/providers/connections_provider.dart';
+import '../../../meetups/presentation/pages/meetups_page.dart';
+import '../../../meetups/presentation/providers/meetup_provider.dart';
 import '../widgets/bottom_nav_bar.dart';
 import '../widgets/discover_paw_background.dart';
 import '../widgets/home_header.dart';
@@ -139,7 +141,7 @@ class _HomePageState extends ConsumerState<HomePage>
           child: Column(
           children: [
             // 1. Top Header Section (PetMate logo, notification bell, location)
-            if (_selectedNavIndex != 2 && _selectedNavIndex != 4)
+            if (_selectedNavIndex != 3 && _selectedNavIndex != 5)
               const HomeHeader(),
 
             // 2. Main Content Area (Discovery Deck or Tab View with Lazy Loading)
@@ -162,18 +164,23 @@ class _HomePageState extends ConsumerState<HomePage>
                       ? const ChatsPage()
                       : const SizedBox.shrink(),
 
-                  // Tab 2: Shop
+                  // Tab 2: Meetups
                   _visitedNavTabs.contains(2)
+                      ? const MeetupsPage()
+                      : const SizedBox.shrink(),
+
+                  // Tab 3: Shop
+                  _visitedNavTabs.contains(3)
                       ? const ShopHomePage()
                       : const SizedBox.shrink(),
 
-                  // Tab 3: Vets
-                  _visitedNavTabs.contains(3)
+                  // Tab 4: Vets
+                  _visitedNavTabs.contains(4)
                       ? const VetApptsHomeScreen()
                       : const SizedBox.shrink(),
 
-                  // Tab 4: Profile
-                  _visitedNavTabs.contains(4)
+                  // Tab 5: Profile
+                  _visitedNavTabs.contains(5)
                       ? const ProfilePage(embeddedInTab: true)
                       : const SizedBox.shrink(),
                 ],
@@ -185,6 +192,7 @@ class _HomePageState extends ConsumerState<HomePage>
               selectedIndex: _selectedNavIndex,
               pendingRequestsCount:
                   requestsState.pendingCount + unreadChatsCount,
+              pendingMeetupsCount: ref.watch(pendingMeetupsCountProvider),
               avatarUrl: avatarUrl,
               profileInitial: profileInitial,
               profileItemKey: _profileNavKey,
@@ -230,6 +238,8 @@ class _HomePageState extends ConsumerState<HomePage>
                       .read(outgoingRequestsProvider.notifier)
                       .loadOutgoingRequests(refresh: true);
                   ref.invalidate(allConnectionsProvider);
+                } else if (index == 2) {
+                  ref.read(meetupsProvider.notifier).refresh();
                 }
               },
             ),
