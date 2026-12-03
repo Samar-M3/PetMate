@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -95,9 +93,23 @@ class RegStep3MatingDetailsState extends ConsumerState<RegStep3MatingDetails> {
       );
       if (picked == null) return;
 
+      final bytes = await picked.readAsBytes();
+      if (bytes.lengthInBytes > 5 * 1024 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Certificate image must be under 5 MB.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+        return;
+      }
+
       setState(() => _isUploadingCert = true);
       final asset = await ref.read(registrationServiceProvider).uploadImage(
-            file: File(picked.path),
+            bytes: bytes,
+            filename: picked.name.isNotEmpty ? picked.name : 'pedigree_cert.jpg',
             folder: 'pedigree_certs',
           );
       if (mounted) {

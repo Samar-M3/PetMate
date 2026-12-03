@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -99,9 +97,8 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
 
       if (picked == null) return;
 
-      final file = File(picked.path);
-      final size = await file.length();
-      if (size > 5 * 1024 * 1024) {
+      final bytes = await picked.readAsBytes();
+      if (bytes.lengthInBytes > 5 * 1024 * 1024) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -116,7 +113,8 @@ class RegStep2PetProfileState extends ConsumerState<RegStep2PetProfile> {
       setState(() => _isUploadingPhoto = true);
 
       final asset = await ref.read(registrationServiceProvider).uploadImage(
-            file: file,
+            bytes: bytes,
+            filename: picked.name.isNotEmpty ? picked.name : 'pet_photo.jpg',
             folder: 'pets',
           );
 

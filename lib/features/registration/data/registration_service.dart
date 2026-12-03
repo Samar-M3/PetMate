@@ -60,7 +60,10 @@ class RegistrationService {
       '/uploads/image',
       file: file,
       bytes: bytes,
-      filename: filename ?? (file != null ? file.path.split(Platform.pathSeparator).last : 'upload.jpg'),
+      filename: filename ??
+          (file != null
+              ? file.path.split('/').last.split('\\').last
+              : 'upload.jpg'),
       fieldName: 'image',
       fields: {'folder': folder},
     );
