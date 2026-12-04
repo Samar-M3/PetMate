@@ -520,16 +520,38 @@ class _ShopCheckoutPageState extends ConsumerState<ShopCheckoutPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(Icons.location_on_outlined,
+                              const Icon(Icons.location_on_outlined,
                                   color: AppColors.primary, size: 20),
-                              SizedBox(width: 8),
-                              Text(
-                                'Delivery Information',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Delivery Information',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              TextButton.icon(
+                                onPressed: _showAddAddressDialog,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.primary,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                icon: const Icon(Icons.add_rounded, size: 16),
+                                label: const Text(
+                                  'Add Address',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ],

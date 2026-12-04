@@ -29,7 +29,8 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
     "pg": "^8.23.1",
-    "resend": "^6.41.0"
+    "resend": "^6.41.0",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",
@@ -42,7 +43,6 @@
     "@types/pg": "^8.23.1",
     "nodemon": "^3.1.14",
     "prisma": "^7.10.1",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
 }
