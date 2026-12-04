@@ -1121,29 +1121,23 @@ class ShopFloatingCartBar extends ConsumerWidget {
     if (cart.items.isEmpty) return const SizedBox.shrink();
 
     final count = cart.totalCount;
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, -3),
-          ),
-        ],
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        6,
+        16,
+        MediaQuery.paddingOf(context).bottom + 10,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: SafeArea(
-        top: false,
+      child: Material(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(14),
+        elevation: 4,
+        shadowColor: Colors.black.withValues(alpha: 0.16),
         child: InkWell(
           onTap: () => context.push('/shop/cart'),
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(12),
-            ),
             child: Row(
               children: [
                 Container(

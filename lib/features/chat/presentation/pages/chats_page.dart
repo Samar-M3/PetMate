@@ -92,6 +92,7 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
     return Scaffold(
       backgroundColor: _warmIvory,
       body: SafeArea(
+        bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -197,7 +198,10 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
           ref.read(chatConversationsProvider.notifier).loadConversations(),
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 4, bottom: 24),
+        padding: EdgeInsets.only(
+          top: 4,
+          bottom: 24 + MediaQuery.paddingOf(context).bottom,
+        ),
         itemCount: conversations.length,
         separatorBuilder: (_, _) => const Divider(
           height: 1,
@@ -250,7 +254,10 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
           .loadOutgoingRequests(refresh: true),
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 4, bottom: 24),
+        padding: EdgeInsets.only(
+          top: 4,
+          bottom: 24 + MediaQuery.paddingOf(context).bottom,
+        ),
         itemCount: requests.length,
         separatorBuilder: (_, _) => const Divider(
           height: 1,
@@ -312,7 +319,10 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
           },
           child: ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(top: 4, bottom: 24),
+            padding: EdgeInsets.only(
+              top: 4,
+              bottom: 24 + MediaQuery.paddingOf(context).bottom,
+            ),
             itemCount: items.length,
             separatorBuilder: (_, _) => const Divider(
               height: 1,

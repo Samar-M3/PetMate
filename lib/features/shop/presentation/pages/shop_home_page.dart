@@ -100,6 +100,7 @@ class _ShopHomePageState extends ConsumerState<ShopHomePage> {
 
     return Scaffold(
       backgroundColor: AppColors.cream,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -533,7 +534,11 @@ class _ShopHomePageState extends ConsumerState<ShopHomePage> {
             ),
 
             // Safe Area bottom spacer
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 24 + MediaQuery.paddingOf(context).bottom,
+              ),
+            ),
           ],
         ),
       ),

@@ -134,118 +134,119 @@ class _HomePageState extends ConsumerState<HomePage>
 
     return Scaffold(
       backgroundColor: const Color(0xFFFAF7F0),
+      extendBody: true,
       body: DiscoverPawBackground(
         enabled: _selectedNavIndex == 0,
         child: SafeArea(
           bottom: false,
           child: Column(
-          children: [
-            // 1. Top Header Section (PetMate logo, notification bell, location)
-            if (_selectedNavIndex != 3 && _selectedNavIndex != 5)
-              const HomeHeader(),
+            children: [
+              // 1. Top Header Section (PetMate logo, notification bell, location)
+              if (_selectedNavIndex != 3 && _selectedNavIndex != 5)
+                const HomeHeader(),
 
-            // 2. Main Content Area (Discovery Deck or Tab View with Lazy Loading)
-            Expanded(
-              child: IndexedStack(
-                index: _selectedNavIndex,
-                children: [
-                  // Tab 0: Discover Feed
-                  _buildDiscoveryTab(
-                    context: context,
-                    allPetsCount: allUserPets.length,
-                    activePetsCount: userPets.length,
-                    discoveryState: discoveryState,
-                    discoveryNotifier: discoveryNotifier,
-                    userPets: userPets,
-                  ),
+              // 2. Main Content Area (Discovery Deck or Tab View with Lazy Loading)
+              Expanded(
+                child: IndexedStack(
+                  index: _selectedNavIndex,
+                  children: [
+                    // Tab 0: Discover Feed (use Builder so context has Scaffold's bottomNavigationBar padding)
+                    Builder(
+                      builder: (bodyContext) => _buildDiscoveryTab(
+                        context: bodyContext,
+                        allPetsCount: allUserPets.length,
+                        activePetsCount: userPets.length,
+                        discoveryState: discoveryState,
+                        discoveryNotifier: discoveryNotifier,
+                        userPets: userPets,
+                      ),
+                    ),
 
-                  // Tab 1: Chats & Matches
-                  _visitedNavTabs.contains(1)
-                      ? const ChatsPage()
-                      : const SizedBox.shrink(),
+                    // Tab 1: Chats & Matches
+                    _visitedNavTabs.contains(1)
+                        ? const ChatsPage()
+                        : const SizedBox.shrink(),
 
-                  // Tab 2: Meetups
-                  _visitedNavTabs.contains(2)
-                      ? const MeetupsPage()
-                      : const SizedBox.shrink(),
+                    // Tab 2: Meetups
+                    _visitedNavTabs.contains(2)
+                        ? const MeetupsPage()
+                        : const SizedBox.shrink(),
 
-                  // Tab 3: Shop
-                  _visitedNavTabs.contains(3)
-                      ? const ShopHomePage()
-                      : const SizedBox.shrink(),
+                    // Tab 3: Shop
+                    _visitedNavTabs.contains(3)
+                        ? const ShopHomePage()
+                        : const SizedBox.shrink(),
 
-                  // Tab 4: Vets
-                  _visitedNavTabs.contains(4)
-                      ? const VetApptsHomeScreen()
-                      : const SizedBox.shrink(),
+                    // Tab 4: Vets
+                    _visitedNavTabs.contains(4)
+                        ? const VetApptsHomeScreen()
+                        : const SizedBox.shrink(),
 
-                  // Tab 5: Profile
-                  _visitedNavTabs.contains(5)
-                      ? const ProfilePage(embeddedInTab: true)
-                      : const SizedBox.shrink(),
-                ],
+                    // Tab 5: Profile
+                    _visitedNavTabs.contains(5)
+                        ? const ProfilePage(embeddedInTab: true)
+                        : const SizedBox.shrink(),
+                  ],
+                ),
               ),
-            ),
-
-            // 4. Fixed Bottom Navigation Bar
-            PetMateBottomNavBar(
-              selectedIndex: _selectedNavIndex,
-              pendingRequestsCount:
-                  requestsState.pendingCount + unreadChatsCount,
-              pendingMeetupsCount: ref.watch(pendingMeetupsCountProvider),
-              avatarUrl: avatarUrl,
-              profileInitial: profileInitial,
-              profileItemKey: _profileNavKey,
-              onProfileLongPressStart: userPets.length > 1
-                  ? (globalPos) {
-                      final renderBox = _profileNavKey.currentContext
-                          ?.findRenderObject() as RenderBox?;
-                      if (renderBox == null) return;
-                      PetSwitcherOverlay.show(
-                        context: context,
-                        anchor: renderBox,
-                        pets: userPets,
-                        activePetId: activePet?.id,
-                        onPetSelected: (petId) {
-                          discoveryNotifier.setActivePet(petId);
-                        },
-                      );
-                      PetSwitcherOverlay.updateDrag(globalPos);
-                    }
-                  : null,
-              onProfileLongPressMove: userPets.length > 1
-                  ? PetSwitcherOverlay.updateDrag
-                  : null,
-              onProfileLongPressEnd: userPets.length > 1
-                  ? PetSwitcherOverlay.endDrag
-                  : null,
-              onProfileLongPressCancel: userPets.length > 1
-                  ? PetSwitcherOverlay.cancel
-                  : null,
-              onItemSelected: (index) {
-                setState(() {
-                  _selectedNavIndex = index;
-                  _visitedNavTabs.add(index);
-                });
-                if (index == 1) {
-                  ref
-                      .read(chatConversationsProvider.notifier)
-                      .loadConversations();
-                  ref
-                      .read(requestsProvider.notifier)
-                      .loadRequests(refresh: true);
-                  ref
-                      .read(outgoingRequestsProvider.notifier)
-                      .loadOutgoingRequests(refresh: true);
-                  ref.invalidate(allConnectionsProvider);
-                } else if (index == 2) {
-                  ref.read(meetupsProvider.notifier).refresh();
-                }
-              },
-            ),
-          ],
+            ],
+          ),
         ),
       ),
+      bottomNavigationBar: PetMateBottomNavBar(
+        selectedIndex: _selectedNavIndex,
+        pendingRequestsCount:
+            requestsState.pendingCount + unreadChatsCount,
+        pendingMeetupsCount: ref.watch(pendingMeetupsCountProvider),
+        avatarUrl: avatarUrl,
+        profileInitial: profileInitial,
+        profileItemKey: _profileNavKey,
+        onProfileLongPressStart: userPets.length > 1
+            ? (globalPos) {
+                final renderBox = _profileNavKey.currentContext
+                    ?.findRenderObject() as RenderBox?;
+                if (renderBox == null) return;
+                PetSwitcherOverlay.show(
+                  context: context,
+                  anchor: renderBox,
+                  pets: userPets,
+                  activePetId: activePet?.id,
+                  onPetSelected: (petId) {
+                    discoveryNotifier.setActivePet(petId);
+                  },
+                );
+                PetSwitcherOverlay.updateDrag(globalPos);
+              }
+            : null,
+        onProfileLongPressMove: userPets.length > 1
+            ? PetSwitcherOverlay.updateDrag
+            : null,
+        onProfileLongPressEnd: userPets.length > 1
+            ? PetSwitcherOverlay.endDrag
+            : null,
+        onProfileLongPressCancel: userPets.length > 1
+            ? PetSwitcherOverlay.cancel
+            : null,
+        onItemSelected: (index) {
+          setState(() {
+            _selectedNavIndex = index;
+            _visitedNavTabs.add(index);
+          });
+          if (index == 1) {
+            ref
+                .read(chatConversationsProvider.notifier)
+                .loadConversations();
+            ref
+                .read(requestsProvider.notifier)
+                .loadRequests(refresh: true);
+            ref
+                .read(outgoingRequestsProvider.notifier)
+                .loadOutgoingRequests(refresh: true);
+            ref.invalidate(allConnectionsProvider);
+          } else if (index == 2) {
+            ref.read(meetupsProvider.notifier).refresh();
+          }
+        },
       ),
     );
   }
@@ -718,11 +719,12 @@ class _HomePageState extends ConsumerState<HomePage>
 
     // State E: Normal deck with cards + Like Success Notification
     final likeEvent = discoveryState.likeSuccessEvent;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Stack(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          padding: EdgeInsets.fromLTRB(16, 4, 16, 10 + bottomInset),
           child: SwipeableCardDeck(
             key: _deckKey,
             pets: pets,
@@ -736,7 +738,7 @@ class _HomePageState extends ConsumerState<HomePage>
           Positioned(
             left: 16,
             right: 16,
-            bottom: 10,
+            bottom: 10 + bottomInset,
             child: LikeSuccessNotification(
               key: ValueKey(likeEvent.eventId),
               event: likeEvent,
