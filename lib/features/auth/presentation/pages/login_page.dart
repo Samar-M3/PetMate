@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/widgets/double_back_exit_wrapper.dart';
 import '../../../../core/widgets/validated_form.dart';
 import '../../domain/entities/user_role.dart';
 import '../providers/auth_provider.dart';
@@ -88,7 +89,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Widget build(BuildContext context) {
     final authState = ref.watch(authStateProvider);
 
-    return Scaffold(
+    return DoubleBackExitWrapper(
+      child: Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
         child: Center(
@@ -337,7 +339,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                       ),
                       GestureDetector(
-                        onTap: () => context.go('/register'),
+                        onTap: () => context.push('/register'),
                         child: const Text(
                           'Create one',
                           style: TextStyle(
@@ -352,7 +354,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   const SizedBox(height: 12),
                   Center(
                     child: TextButton.icon(
-                      onPressed: () => context.go('/seller/register'),
+                      onPressed: () => context.push('/seller/register'),
                       icon: const Icon(
                         Icons.storefront_outlined,
                         size: 16,
@@ -374,6 +376,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           ),
         ),
       ),
+    ),
     );
   }
 }

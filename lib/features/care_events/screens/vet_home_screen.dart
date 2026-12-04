@@ -10,6 +10,7 @@ import 'package:petmatee/features/care_events/screens/vet_management/vet_admin_d
 import 'package:petmatee/features/care_events/screens/vet_management/edit_vet_profile_screen.dart';
 import 'package:petmatee/features/care_events/utils/care_format.dart';
 import 'package:petmatee/core/constants/app_colors.dart';
+import 'package:petmatee/core/widgets/double_back_exit_wrapper.dart';
 
 class VetHomeScreen extends ConsumerStatefulWidget {
   const VetHomeScreen({super.key});
@@ -96,7 +97,8 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen> {
 
     final appointmentsAsync = ref.watch(appointmentsProvider);
 
-    return Scaffold(
+    return DoubleBackExitWrapper(
+      child: Scaffold(
       backgroundColor: AppColors.cream,
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -298,6 +300,7 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 

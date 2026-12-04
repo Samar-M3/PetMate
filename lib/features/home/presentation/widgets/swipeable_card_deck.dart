@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/services/storage_service.dart';
+import '../../../../core/widgets/app_network_image.dart';
 import '../../domain/entities/discovery_pet.dart';
 import 'pet_profile_card.dart';
 
@@ -89,8 +91,24 @@ class SwipeableCardDeckState extends ConsumerState<SwipeableCardDeck>
     if (oldWidget.pets.isEmpty && widget.pets.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _maybeRunFirstTimeTutorial();
+        _precacheNextPetImage();
+      });
+    } else if (oldWidget.currentIndex != widget.currentIndex ||
+        oldWidget.pets.length != widget.pets.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _precacheNextPetImage();
       });
     }
+  }
+
+  void _precacheNextPetImage() {
+    if (!mounted) return;
+    final nextIdx = widget.currentIndex + 1;
+    if (nextIdx >= widget.pets.length) return;
+    final rawUrl = widget.pets[nextIdx].petImageUrl.trim();
+    if (rawUrl.isEmpty || !rawUrl.startsWith('http')) return;
+    final optimizedUrl = buildTransformedCloudinaryUrl(rawUrl, width: 800);
+    precacheImage(CachedNetworkImageProvider(optimizedUrl), context);
   }
 
   Future<void> _maybeRunFirstTimeTutorial() async {
@@ -262,13 +280,12 @@ class SwipeableCardDeckState extends ConsumerState<SwipeableCardDeck>
               targetScale: 0.955,
               baseOffset: const Offset(0, -18),
               targetOffset: const Offset(0, -9),
-              baseOpacity: 0.84,
-              targetOpacity: 0.94,
               card: RepaintBoundary(
                 child: PetProfileCard(
                   pet: thirdPet,
                   swipeProgress: 0.0,
                   enableHero: false,
+                  isBackground: true,
                 ),
               ),
             ),
@@ -282,13 +299,12 @@ class SwipeableCardDeckState extends ConsumerState<SwipeableCardDeck>
               targetScale: 1.0,
               baseOffset: const Offset(0, -9),
               targetOffset: Offset.zero,
-              baseOpacity: 0.94,
-              targetOpacity: 1.0,
               card: RepaintBoundary(
                 child: PetProfileCard(
                   pet: nextPet,
                   swipeProgress: 0.0,
                   enableHero: false,
+                  isBackground: true,
                 ),
               ),
             ),
@@ -382,8 +398,6 @@ class SwipeableCardDeckState extends ConsumerState<SwipeableCardDeck>
     required double targetScale,
     required Offset baseOffset,
     required Offset targetOffset,
-    required double baseOpacity,
-    required double targetOpacity,
     required Widget card,
   }) {
     return ValueListenableBuilder<Offset>(
@@ -396,7 +410,6 @@ class SwipeableCardDeckState extends ConsumerState<SwipeableCardDeck>
             .abs();
         final currentScale = baseScale + (targetScale - baseScale) * t;
         final currentOffset = Offset.lerp(baseOffset, targetOffset, t)!;
-        final currentOpacity = baseOpacity + (targetOpacity - baseOpacity) * t;
 
         return IgnorePointer(
           child: Transform.translate(
@@ -404,10 +417,7 @@ class SwipeableCardDeckState extends ConsumerState<SwipeableCardDeck>
             child: Transform.scale(
               scale: currentScale,
               alignment: Alignment.topCenter,
-              child: Opacity(
-                opacity: currentOpacity,
-                child: cardChild,
-              ),
+              child: cardChild,
             ),
           ),
         );

@@ -15,7 +15,13 @@ class RoleSelectionPage extends StatelessWidget {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
-          onPressed: () => context.go('/login'),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/login');
+            }
+          },
         ),
       ),
       body: SafeArea(
@@ -54,7 +60,7 @@ class RoleSelectionPage extends StatelessWidget {
                 subtitle:
                     'Find pet mates, shop verified pet essentials, or book trusted vet appointments.',
                 tag: 'Recommended',
-                onTap: () => context.go('/register/pet-owner'),
+                onTap: () => context.push('/register/pet-owner'),
               ),
               const SizedBox(height: 16),
 
@@ -66,7 +72,7 @@ class RoleSelectionPage extends StatelessWidget {
                 title: 'Seller / Pet Store',
                 subtitle:
                     'Sell food, accessories, toys, and healthcare supplies across Nepal.',
-                onTap: () => context.go('/seller/register'),
+                onTap: () => context.push('/seller/register'),
               ),
               const SizedBox(height: 16),
 

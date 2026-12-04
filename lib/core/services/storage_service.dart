@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,6 +23,7 @@ class StorageService {
   static const String _userIdKey = 'auth_user_id';
   static const String _userRoleKey = 'auth_user_role';
   static const String _discoverTutorialKey = 'discover_swipe_tutorial_seen';
+  static const String _cachedUserPrefix = 'cached_user_json_';
 
   bool get hasSeenDiscoverSwipeTutorial =>
       _prefs.getBool(_discoverTutorialKey) ?? false;
@@ -48,10 +51,40 @@ class StorageService {
   String? getUserId() => _prefs.getString(_userIdKey);
   String? getUserRole() => _prefs.getString(_userRoleKey);
 
+  Future<void> saveCachedUserJson(
+    String firebaseUid,
+    Map<String, dynamic> userJson,
+  ) async {
+    if (firebaseUid.isEmpty) return;
+    await _prefs.setString('$_cachedUserPrefix$firebaseUid', jsonEncode(userJson));
+  }
+
+  Map<String, dynamic>? getCachedUserJson(String firebaseUid) {
+    if (firebaseUid.isEmpty) return null;
+    final raw = _prefs.getString('$_cachedUserPrefix$firebaseUid');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearCachedUser(String firebaseUid) async {
+    if (firebaseUid.isEmpty) return;
+    await _prefs.remove('$_cachedUserPrefix$firebaseUid');
+  }
+
   Future<void> clearAuth() async {
     await _prefs.remove(_tokenKey);
     await _prefs.remove(_userIdKey);
     await _prefs.remove(_userRoleKey);
+    for (final key in _prefs.getKeys().toList()) {
+      if (key.startsWith(_cachedUserPrefix)) {
+        await _prefs.remove(key);
+      }
+    }
   }
 
   bool get isAuthenticated => getAuthToken() != null;

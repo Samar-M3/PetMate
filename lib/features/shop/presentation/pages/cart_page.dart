@@ -147,7 +147,13 @@ class _ShopCartPageState extends ConsumerState<ShopCartPage> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              onPressed: () => context.go('/shop'),
+              onPressed: () {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('/');
+                }
+              },
               icon: const Icon(Icons.storefront_rounded, size: 18),
               label: const Text(
                 'Explore Pet Shop',
@@ -341,7 +347,13 @@ class _ShopCartPageState extends ConsumerState<ShopCartPage> {
             padding: const EdgeInsets.symmetric(vertical: 14),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
-          onPressed: () => context.go('/shop'),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/');
+            }
+          },
           icon: const Icon(Icons.storefront_rounded, size: 18),
           label: const Text(
             'Continue Shopping',
