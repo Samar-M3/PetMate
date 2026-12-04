@@ -8,6 +8,7 @@ import 'package:petmatee/features/care_events/providers/care_events_provider.dar
     show appointmentsProvider, careEventsProvider, careVetsProvider;
 
 import '../theme/admin_colors.dart';
+import '../../../../core/widgets/double_back_exit_wrapper.dart';
 import '../widgets/admin_header.dart';
 import '../widgets/admin_sidebar.dart';
 import 'admin_applications_tab.dart';
@@ -204,12 +205,13 @@ class _AdminShellState extends ConsumerState<AdminShell> {
 
     final (title, subtitle, breadcrumb) = _getTabMetadata(_currentIndex);
 
-    return PopScope(
-      canPop: !isSubTab,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && isSubTab) {
+    return DoubleBackExitWrapper(
+      onBackIntercept: () {
+        if (isSubTab) {
           _navigateBackToDashboard();
+          return true;
         }
+        return false;
       },
       child: LayoutBuilder(
         builder: (context, constraints) {

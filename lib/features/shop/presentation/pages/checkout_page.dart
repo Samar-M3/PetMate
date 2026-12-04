@@ -418,7 +418,8 @@ class _ShopCheckoutPageState extends ConsumerState<ShopCheckoutPage> {
                     ),
                     onPressed: () {
                       Navigator.pop(ctx);
-                      context.go('/shop/orders/${order.id}');
+                      context.go('/');
+                      context.push('/shop/orders/${order.id}');
                     },
                     child: const Text('View Order Details'),
                   ),
@@ -427,7 +428,7 @@ class _ShopCheckoutPageState extends ConsumerState<ShopCheckoutPage> {
                 TextButton(
                   onPressed: () {
                     Navigator.pop(ctx);
-                    context.go('/shop');
+                    context.go('/');
                   },
                   child: const Text('Continue Shopping'),
                 ),
@@ -495,7 +496,13 @@ class _ShopCheckoutPageState extends ConsumerState<ShopCheckoutPage> {
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () => context.go('/shop'),
+                      onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go('/');
+                  }
+                },
                       child: const Text('Browse Products'),
                     ),
                   ],

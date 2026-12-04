@@ -178,7 +178,13 @@ class _ShopOrderHistoryPageState extends ConsumerState<ShopOrderHistoryPage> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            onPressed: () => context.go('/shop'),
+                            onPressed: () {
+                              if (context.canPop()) {
+                                context.pop();
+                              } else {
+                                context.go('/');
+                              }
+                            },
                             child: const Text('Start Shopping'),
                           ),
                         ],

@@ -12,19 +12,18 @@ import 'firebase_options.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Guard against duplicate initialization from google-services plugin or hot restart
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-  } catch (e) {
-    // Firebase already initialized by the native google-services plugin — safe to ignore
-  }
-
   // Register top-level background FCM handler before runApp
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
-  final sharedPreferences = await SharedPreferences.getInstance();
+  // Initialize Firebase and SharedPreferences in parallel to reduce startup time.
+  final results = await Future.wait<dynamic>([
+    Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    ).catchError((_) => Firebase.app()),
+    SharedPreferences.getInstance(),
+  ]);
+
+  final sharedPreferences = results[1] as SharedPreferences;
 
   runApp(
     ProviderScope(

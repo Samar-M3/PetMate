@@ -12,6 +12,7 @@ class PetProfileCard extends StatelessWidget {
   final VoidCallback? onCardTap;
   final VoidCallback? onOwnerTap;
   final bool enableHero;
+  final bool isBackground;
 
   const PetProfileCard({
     super.key,
@@ -20,6 +21,7 @@ class PetProfileCard extends StatelessWidget {
     this.onCardTap,
     this.onOwnerTap,
     this.enableHero = false,
+    this.isBackground = false,
   });
 
   static const Color _deepTeal = Color(0xFF0F5C57);
@@ -54,13 +56,21 @@ class PetProfileCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: _sageGreen,
         borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0E1E1B).withValues(alpha: 0.11),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        border: isBackground
+            ? Border.all(
+                color: const Color(0xFF0E1E1B).withValues(alpha: 0.08),
+                width: 1,
+              )
+            : null,
+        boxShadow: isBackground
+            ? null
+            : [
+                BoxShadow(
+                  color: const Color(0xFF0E1E1B).withValues(alpha: 0.11),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(24),
@@ -373,7 +383,7 @@ class PetProfileCard extends StatelessWidget {
             fit: BoxFit.cover,
             fallbackIcon: Icons.pets_rounded,
             backgroundColor: _sageGreen,
-            transformationWidth: 1080,
+            transformationWidth: 800,
           )
         : _buildNoPhotoFallback(pet.petName);
 
