@@ -45,10 +45,10 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('Profile'));
+    await tester.tap(find.byKey(profileKey));
     await tester.pumpAndSettle();
 
-    expect(tappedIndex, 4);
+    expect(tappedIndex, 5);
     expect(PetSwitcherOverlay.isShowing, isFalse);
   });
 
@@ -94,7 +94,7 @@ void main() {
       ),
     );
 
-    final center = tester.getCenter(find.text('Profile'));
+    final center = tester.getCenter(find.byKey(profileKey));
     final gesture = await tester.startGesture(center);
 
     // Before 350ms: overlay should NOT be showing
