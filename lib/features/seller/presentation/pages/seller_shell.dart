@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/widgets/double_back_exit_wrapper.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../providers/seller_provider.dart';
 
@@ -37,7 +38,8 @@ class _SellerShellState extends ConsumerState<SellerShell> {
         sellerState.statusResponse?.store?.name ??
         'My Store';
 
-    return Scaffold(
+    return DoubleBackExitWrapper(
+      child: Scaffold(
       backgroundColor: AppColors.cream,
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -103,7 +105,7 @@ class _SellerShellState extends ConsumerState<SellerShell> {
               size: 22,
             ),
             tooltip: 'Store & Application Status',
-            onPressed: () => context.go('/seller/status'),
+            onPressed: () => context.push('/seller/status'),
           ),
           IconButton(
             icon: const Icon(
@@ -236,7 +238,7 @@ class _SellerShellState extends ConsumerState<SellerShell> {
                                                 '${dashboard?.metrics.totalOrders ?? 0}',
                                             icon: Icons.shopping_bag_outlined,
                                             color: AppColors.terracotta,
-                                            onTap: () => context.go('/seller/orders'),
+                                            onTap: () => context.push('/seller/orders'),
                                           ),
                                         ),
                                       ],
@@ -273,7 +275,7 @@ class _SellerShellState extends ConsumerState<SellerShell> {
                                           '${dashboard?.metrics.totalOrders ?? 0}',
                                       icon: Icons.shopping_bag_outlined,
                                       color: AppColors.terracotta,
-                                      onTap: () => context.go('/seller/orders'),
+                                      onTap: () => context.push('/seller/orders'),
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -319,7 +321,7 @@ class _SellerShellState extends ConsumerState<SellerShell> {
                                   title: 'Customer Orders',
                                   subtitle:
                                       'View and update status for incoming product orders',
-                                  onTap: () => context.go('/seller/orders'),
+                                  onTap: () => context.push('/seller/orders'),
                                 ),
                                 const SizedBox(height: 8),
                                 _buildActionTile(
@@ -329,7 +331,7 @@ class _SellerShellState extends ConsumerState<SellerShell> {
                                   subtitle:
                                       'Publish pet food, toys, health or gear',
                                   onTap: () =>
-                                      context.go('/seller/products/add'),
+                                      context.push('/seller/products/add'),
                                 ),
                                 const SizedBox(height: 8),
                                 _buildActionTile(
@@ -337,7 +339,7 @@ class _SellerShellState extends ConsumerState<SellerShell> {
                                   iconColor: AppColors.terracotta,
                                   title: 'Visit PetMate Marketplace',
                                   subtitle: 'Browse all items live on the marketplace',
-                                  onTap: () => context.go('/shop'),
+                                  onTap: () => context.push('/shop'),
                                 ),
                                 const SizedBox(height: 8),
                                 _buildActionTile(
@@ -345,7 +347,7 @@ class _SellerShellState extends ConsumerState<SellerShell> {
                                   iconColor: AppColors.primary,
                                   title: 'Application & Business Info',
                                   subtitle: 'Review store documents, address and status',
-                                  onTap: () => context.go('/seller/status'),
+                                  onTap: () => context.push('/seller/status'),
                                 ),
                               ],
                             ),
@@ -358,6 +360,7 @@ class _SellerShellState extends ConsumerState<SellerShell> {
                 ),
               ),
             ),
+    ),
     );
   }
 

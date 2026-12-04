@@ -32,7 +32,12 @@ class _PetMateAppState extends ConsumerState<PetMateApp> {
       if (next != null && next.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           try {
-            router.go(next);
+            if (next == '/') {
+              router.go('/');
+            } else {
+              router.go('/');
+              router.push(next);
+            }
           } catch (_) {
             router.go('/');
           }

@@ -7,6 +7,7 @@ import 'package:petmatee/features/shop/presentation/pages/shop_home_page.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/fcm_service.dart';
 import '../../../../core/services/in_app_notification_service.dart';
+import '../../../../core/widgets/double_back_exit_wrapper.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../chat/presentation/pages/chats_page.dart';
@@ -132,7 +133,15 @@ class _HomePageState extends ConsumerState<HomePage>
                 ? user.email![0].toUpperCase()
                 : 'P';
 
-    return Scaffold(
+    return DoubleBackExitWrapper(
+      onBackIntercept: () {
+        if (_selectedNavIndex != 0) {
+          setState(() => _selectedNavIndex = 0);
+          return true;
+        }
+        return false;
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFFFAF7F0),
       extendBody: true,
       body: DiscoverPawBackground(
@@ -248,6 +257,7 @@ class _HomePageState extends ConsumerState<HomePage>
           }
         },
       ),
+    ),
     );
   }
 

@@ -141,7 +141,13 @@ class _ShopWishlistPageState extends ConsumerState<ShopWishlistPage> {
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              onPressed: () => context.go('/shop'),
+              onPressed: () {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('/');
+                }
+              },
               icon: const Icon(Icons.storefront_rounded, size: 18),
               label: const Text(
                 'Browse Pet Shop',
