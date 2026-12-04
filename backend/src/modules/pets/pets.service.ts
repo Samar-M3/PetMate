@@ -2,7 +2,16 @@ import prisma from "../../config/db.ts";
 import { AppError } from "../../middleware/errorHandler.ts";
 import { uploadImage, deleteImage } from "../../services/image.service.ts";
 import matchingConfig from "../../config/matching.config.ts";
-import { RequestStatus, MatchStatus, EntitlementStatus } from "../../generated/prisma/client.ts";
+import {
+  RequestStatus,
+  MatchStatus,
+  PetProfileStatus,
+  PetSpecies,
+} from "../../generated/prisma/client.ts";
+import type {
+  CreateOnboardingPetInput,
+  PatchPetInput,
+} from "./pets.validation.ts";
 import { calculateAgeInMonths, calculateAgeString } from "../matching/matching.service.ts";
 import { endConversation } from "../../services/firestore.service.ts";
 
@@ -69,6 +78,242 @@ export function checkPetProfileCompleteness(pet: {
 
   return missing;
 }
+
+export function calculateEstimatedDob(ageYears: number, ageMonths: number): Date {
+  const dob = new Date();
+  dob.setFullYear(dob.getFullYear() - ageYears);
+  dob.setMonth(dob.getMonth() - ageMonths);
+  return dob;
+}
+
+const SPECIES_LABEL_MAP: Record<PetSpecies, string> = {
+  DOG: "Dog",
+  CAT: "Cat",
+  BIRD: "Bird",
+  RABBIT: "Rabbit",
+  HAMSTER: "Hamster",
+  OTHER: "Other",
+};
+
+export const createOnboardingPet = async (
+  userId: string,
+  input: CreateOnboardingPetInput
+) => {
+  const estimatedDob = calculateEstimatedDob(input.ageYears, input.ageMonths);
+  const sortedPhotos = [...input.photos].sort((a, b) => a.position - b.position);
+  const primaryPhoto = sortedPhotos[0];
+  const animalTypeLabel =
+    input.species === PetSpecies.OTHER && input.speciesOther
+      ? input.speciesOther.trim()
+      : SPECIES_LABEL_MAP[input.species];
+
+  return await prisma.$transaction(async (tx) => {
+    const existingCount = await tx.pet.count({ where: { userId } });
+    if (existingCount >= matchingConfig.MAX_PETS_PER_OWNER) {
+      throw new AppError(
+        `Owner cannot exceed maximum of ${matchingConfig.MAX_PETS_PER_OWNER} pets`,
+        400
+      );
+    }
+
+    const ownerProfile = await tx.profile.findUnique({ where: { userId } });
+
+    const pet = await tx.pet.create({
+      data: {
+        userId,
+        name: input.name.trim(),
+        species: input.species,
+        speciesOther: input.speciesOther?.trim() || null,
+        animalType: animalTypeLabel,
+        breed: input.breed.trim(),
+        gender: input.gender === "MALE" ? "Male" : "Female",
+        dateOfBirth: estimatedDob,
+        imageUrl: primaryPhoto?.url || null,
+        profilePictureUrl: primaryPhoto?.url || null,
+        imagePublicId: primaryPhoto?.publicId || null,
+        city: ownerProfile?.city || ownerProfile?.location || null,
+        district: ownerProfile?.district || ownerProfile?.area || null,
+        profileStatus: PetProfileStatus.DRAFT,
+        isActive: false,
+        images: {
+          create: sortedPhotos.map((photo, index) => ({
+            imageUrl: photo.url,
+            imagePublicId: photo.publicId,
+            position: index,
+            isMain: index === 0,
+          })),
+        },
+      },
+      include: {
+        images: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+      },
+    });
+
+    // Advance onboarding step to 3 (or keep higher step if resuming)
+    await tx.profile.upsert({
+      where: { userId },
+      update: {
+        onboardingStep: Math.max(ownerProfile?.onboardingStep ?? 1, 3),
+      },
+      create: {
+        userId,
+        onboardingStep: 3,
+      },
+    });
+
+    return pet;
+  });
+};
+
+export const patchPetForUser = async (
+  userId: string,
+  petId: string,
+  input: PatchPetInput
+) => {
+  return await prisma.$transaction(async (tx) => {
+    const existing = await tx.pet.findFirst({
+      where: { id: petId, userId },
+    });
+
+    if (!existing) {
+      throw new AppError("Pet not found or unauthorized", 404);
+    }
+
+    let estimatedDob: Date | undefined;
+    if (input.ageYears !== undefined || input.ageMonths !== undefined) {
+      estimatedDob = calculateEstimatedDob(
+        input.ageYears ?? 0,
+        input.ageMonths ?? 0
+      );
+    }
+
+    let animalTypeLabel: string | undefined;
+    if (input.species !== undefined) {
+      animalTypeLabel =
+        input.species === PetSpecies.OTHER && input.speciesOther
+          ? input.speciesOther.trim()
+          : SPECIES_LABEL_MAP[input.species];
+    }
+
+    let primaryPhotoUrl: string | undefined;
+    let primaryPublicId: string | undefined;
+    if (input.photos && input.photos.length > 0) {
+      const sorted = [...input.photos].sort((a, b) => a.position - b.position);
+      primaryPhotoUrl = sorted[0].url;
+      primaryPublicId = sorted[0].publicId;
+
+      await tx.petImage.deleteMany({ where: { petId } });
+      await tx.petImage.createMany({
+        data: sorted.map((photo, idx) => ({
+          petId,
+          imageUrl: photo.url,
+          imagePublicId: photo.publicId,
+          position: idx,
+          isMain: idx === 0,
+        })),
+      });
+    }
+
+    const updatedPet = await tx.pet.update({
+      where: { id: petId },
+      data: {
+        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+        ...(input.species !== undefined ? { species: input.species } : {}),
+        ...(input.speciesOther !== undefined
+          ? { speciesOther: input.speciesOther?.trim() || null }
+          : {}),
+        ...(animalTypeLabel !== undefined ? { animalType: animalTypeLabel } : {}),
+        ...(input.breed !== undefined ? { breed: input.breed.trim() } : {}),
+        ...(input.gender !== undefined
+          ? { gender: input.gender === "MALE" ? "Male" : "Female" }
+          : {}),
+        ...(estimatedDob !== undefined ? { dateOfBirth: estimatedDob } : {}),
+        ...(primaryPhotoUrl !== undefined
+          ? {
+              imageUrl: primaryPhotoUrl,
+              profilePictureUrl: primaryPhotoUrl,
+              imagePublicId: primaryPublicId,
+            }
+          : {}),
+        ...(input.purpose !== undefined ? { purpose: input.purpose } : {}),
+        ...(input.isNeutered !== undefined ? { isNeutered: input.isNeutered } : {}),
+        ...(input.hasLitters !== undefined ? { hasLitters: input.hasLitters } : {}),
+        ...(input.litterCount !== undefined ? { litterCount: input.litterCount } : {}),
+        ...(input.temperament !== undefined
+          ? {
+              temperament: input.temperament,
+              personality: input.temperament,
+            }
+          : {}),
+        ...(input.weightKg !== undefined ? { weightKg: input.weightKg } : {}),
+        ...(input.sizeCategory !== undefined
+          ? { sizeCategory: input.sizeCategory }
+          : {}),
+        ...(input.colorCoat !== undefined
+          ? {
+              colorCoat: input.colorCoat?.trim() || null,
+              color: input.colorCoat?.trim() || null,
+            }
+          : {}),
+        ...(input.hasPedigree !== undefined ? { hasPedigree: input.hasPedigree } : {}),
+        ...(input.pedigreeCertUrl !== undefined
+          ? { pedigreeCertUrl: input.pedigreeCertUrl || null }
+          : {}),
+        ...(input.bio !== undefined
+          ? {
+              bio: input.bio?.trim() || null,
+              description: input.bio?.trim() || null,
+            }
+          : {}),
+        ...(input.city !== undefined ? { city: input.city?.trim() || null } : {}),
+        ...(input.district !== undefined
+          ? { district: input.district?.trim() || null }
+          : {}),
+        ...(input.vaccinationStatus !== undefined
+          ? {
+              vaccinationLevel: input.vaccinationStatus,
+              vaccinationStatus: input.vaccinationStatus,
+            }
+          : {}),
+        ...(input.rabiesVaccineDate !== undefined
+          ? { rabiesVaccineDate: input.rabiesVaccineDate }
+          : {}),
+        ...(input.healthNotes !== undefined
+          ? {
+              healthNotes: input.healthNotes?.trim() || null,
+              allergies: input.healthNotes?.trim() || null,
+            }
+          : {}),
+        ...(input.lastCheckup !== undefined ? { lastCheckup: input.lastCheckup } : {}),
+        ...(input.vetRecordUrls !== undefined
+          ? { vetRecordUrls: input.vetRecordUrls }
+          : {}),
+      },
+      include: {
+        images: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+      },
+    });
+
+    if (input.onboardingStep !== undefined) {
+      const profile = await tx.profile.findUnique({ where: { userId } });
+      await tx.profile.upsert({
+        where: { userId },
+        update: {
+          onboardingStep: Math.max(
+            profile?.onboardingStep ?? 1,
+            input.onboardingStep
+          ),
+        },
+        create: {
+          userId,
+          onboardingStep: input.onboardingStep,
+        },
+      });
+    }
+
+    return updatedPet;
+  });
+};
 
 export const createPetForUser = async (userId: string, data: CreatePetDTO) => {
   if (!data.name || data.name.trim().length === 0) {
@@ -246,14 +491,14 @@ export interface SetPetActivationDTO {
 
 /**
  * Handles pet activation and deactivation with concurrency protection (FOR UPDATE)
- * and automatic atomic swapping when limit is reached.
+ * and automatic atomic swapping so at most one pet is active at a time.
  */
 export const setPetActivation = async (
   userId: string,
   petId: string,
   dto: SetPetActivationDTO
 ) => {
-  const { active, deactivatePetId } = dto;
+  const { active } = dto;
 
   return await prisma.$transaction(async (tx) => {
     // 1. Lock the owner's user row with SELECT ... FOR UPDATE to prevent concurrent race conditions
@@ -298,123 +543,26 @@ export const setPetActivation = async (
       );
     }
 
-    // If already active, return cleanly
+    // If already active, ensure no other pets remain active and return cleanly
+    const otherActivePets = await tx.pet.findMany({
+      where: { userId, isActive: true, id: { not: petId } },
+      include: { images: true },
+    });
+
+    if (otherActivePets.length > 0) {
+      await tx.pet.updateMany({
+        where: { userId, isActive: true, id: { not: petId } },
+        data: { isActive: false },
+      });
+    }
+
     if (targetPet.isActive) {
       return {
         pet: targetPet,
-        deactivatedPet: null,
+        deactivatedPet: otherActivePets[0] ?? null,
         message: "Pet is already active",
       };
     }
-
-    // 5. Calculate allowedActive slots
-    // allowedActive = FREE_ACTIVE_PETS + number of non-expired paid slots owned by user
-    const now = new Date();
-    const paidSlotsCount = await tx.activeSlotEntitlement.count({
-      where: {
-        ownerId: userId,
-        status: EntitlementStatus.ACTIVE,
-        expiresAt: { gt: now },
-      },
-    });
-    const allowedActive =
-      matchingConfig.FREE_ACTIVE_PETS +
-      Math.min(paidSlotsCount, matchingConfig.MAX_PAID_SLOTS);
-
-    // 6. Count currently active pets for this user
-    const currentlyActivePets = await tx.pet.findMany({
-      where: { userId, isActive: true },
-      select: {
-        id: true,
-        name: true,
-        animalType: true,
-        breed: true,
-        imageUrl: true,
-        profilePictureUrl: true,
-      },
-    });
-
-    const activeCount = currentlyActivePets.length;
-
-    // Case A: activeCount < allowedActive -> Simply activate
-    if (activeCount < allowedActive) {
-      const activatedPet = await tx.pet.update({
-        where: { id: petId },
-        data: {
-          isActive: true,
-          activatedAt: new Date(),
-        },
-        include: { images: true },
-      });
-      return {
-        pet: activatedPet,
-        deactivatedPet: null,
-        message: "Pet activated successfully",
-      };
-    }
-
-    // Case B: Limit is reached and allowedActive == 1
-    // Atomically deactivate the currently active pet and activate this one (swap)
-    if (allowedActive === 1) {
-      const activePetToDeactivate = currentlyActivePets[0];
-      let deactivatedPet = null;
-      if (activePetToDeactivate) {
-        deactivatedPet = await tx.pet.update({
-          where: { id: activePetToDeactivate.id },
-          data: { isActive: false },
-          include: { images: true },
-        });
-      }
-
-      const activatedPet = await tx.pet.update({
-        where: { id: petId },
-        data: {
-          isActive: true,
-          activatedAt: new Date(),
-        },
-        include: { images: true },
-      });
-
-      return {
-        pet: activatedPet,
-        deactivatedPet,
-        message: `Swapped active pet: ${activatedPet.name} is now active; ${deactivatedPet?.name ?? "previous pet"} deactivated.`,
-      };
-    }
-
-    // Case C: Limit is reached and allowedActive > 1
-    // If deactivatePetId is missing, return 409 ACTIVE_LIMIT_REACHED with active pets list and slot info
-    if (!deactivatePetId) {
-      const error: any = new AppError(
-        "ACTIVE_LIMIT_REACHED: You have reached your maximum active pet limit. Choose a pet to deactivate or purchase an additional slot.",
-        409
-      );
-      error.code = "ACTIVE_LIMIT_REACHED";
-      error.details = {
-        activePets: currentlyActivePets,
-        allowedActive,
-        purchasableSlots: {
-          available: matchingConfig.MAX_PAID_SLOTS - paidSlotsCount,
-          priceNpr: matchingConfig.SLOT_PRICE_NPR,
-          durationDays: matchingConfig.SLOT_DURATION_DAYS,
-        },
-      };
-      throw error;
-    }
-
-    // Deactivate chosen pet and activate target
-    const petToDeactivate = await tx.pet.findFirst({
-      where: { id: deactivatePetId, userId, isActive: true },
-    });
-    if (!petToDeactivate) {
-      throw new AppError("Specified deactivatePetId is not currently active or not owned by you", 400);
-    }
-
-    const deactivatedPet = await tx.pet.update({
-      where: { id: deactivatePetId },
-      data: { isActive: false },
-      include: { images: true },
-    });
 
     const activatedPet = await tx.pet.update({
       where: { id: petId },
@@ -425,10 +573,16 @@ export const setPetActivation = async (
       include: { images: true },
     });
 
+    const deactivatedPet = otherActivePets[0]
+      ? { ...otherActivePets[0], isActive: false }
+      : null;
+
     return {
       pet: activatedPet,
       deactivatedPet,
-      message: `Swapped active pet: ${activatedPet.name} is now active; ${deactivatedPet.name} deactivated.`,
+      message: deactivatedPet
+        ? `Swapped active pet: ${activatedPet.name} is now active; ${deactivatedPet.name} deactivated.`
+        : "Pet activated successfully",
     };
   });
 };
@@ -607,7 +761,7 @@ export const getPublicPetProfile = async (callerUserId: string, petId: string) =
   const pet = await prisma.pet.findUnique({
     where: { id: trimmedId },
     include: {
-      images: { orderBy: { createdAt: "asc" } },
+      images: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
       user: {
         include: {
           profile: true,
@@ -728,24 +882,17 @@ export const getPublicPetProfile = async (callerUserId: string, petId: string) =
     }
   }
 
-  // If not owner and not exception: must be active AND complete
-  if (!isOwner && !hasMatchOrRequest) {
-    if (!pet.isActive || !isComplete) {
-      throw new AppError("Pet is not available", 404);
-    }
-  }
-
   // 5. canSwipe calculation:
-  // true ONLY when relationship is NONE, caller is not owner, and caller has at least one active pet
+  // true ONLY when relationship is NONE, caller is not owner, and caller has at least one pet
   let canSwipe = false;
   if (!isOwner && relationship === "NONE") {
-    const callerActivePet = await prisma.pet.findFirst({
+    const callerPet = await prisma.pet.findFirst({
       where: {
         userId: callerUserId,
-        isActive: true,
       },
+      select: { id: true },
     });
-    canSwipe = Boolean(callerActivePet);
+    canSwipe = Boolean(callerPet);
   }
 
   // 6. Ordered photo URLs (main photo first, then additional photos)
@@ -765,13 +912,18 @@ export const getPublicPetProfile = async (callerUserId: string, petId: string) =
   }
   const uniquePhotos = Array.from(new Set(photos));
 
-  // Health badges
+  // Health badges (NEVER include private allergies / healthNotes / vetRecordUrls)
+  const resolvedVaccinationStatus =
+    pet.vaccinationStatus?.trim() ||
+    (pet.vaccinationLevel === "FULL"
+      ? "Fully Vaccinated"
+      : pet.vaccinationLevel === "PARTIAL"
+        ? "Partially Vaccinated"
+        : null);
+
   const healthBadges: string[] = [];
-  if (pet.vaccinationStatus && pet.vaccinationStatus.trim()) {
-    healthBadges.push(pet.vaccinationStatus.trim());
-  }
-  if (pet.allergies && pet.allergies.trim()) {
-    healthBadges.push(`Allergies: ${pet.allergies.trim()}`);
+  if (resolvedVaccinationStatus) {
+    healthBadges.push(resolvedVaccinationStatus);
   }
 
   const ageMonths = calculateAgeInMonths(pet.dateOfBirth);
@@ -784,23 +936,46 @@ export const getPublicPetProfile = async (callerUserId: string, petId: string) =
     avatarUrl: ownerProfile?.profilePictureUrl || ownerProfile?.imageUrl || null,
   };
 
-  const area = ownerProfile?.area || ownerProfile?.location || "Kathmandu, Nepal";
+  const area =
+    [pet.city, pet.district].filter(Boolean).join(", ") ||
+    [ownerProfile?.city, ownerProfile?.district].filter(Boolean).join(", ") ||
+    ownerProfile?.area ||
+    ownerProfile?.location ||
+    "Kathmandu, Nepal";
+
+  const combinedPersonality = Array.from(
+    new Set([
+      ...(pet.personality || []).map((t) => t.trim()).filter(Boolean),
+      ...(pet.temperament || []).map((t) => t.trim()).filter(Boolean),
+    ])
+  );
 
   // Explicit allowlist payload (never spread Prisma object)
   return {
     id: pet.id,
     name: pet.name,
-    species: pet.animalType || "Pet",
+    species: pet.speciesOther?.trim() || pet.animalType || pet.species || "Pet",
     breed: pet.breed || "Mixed",
     sex: pet.gender || "Unknown",
     ageMonths,
     ageString,
-    weight: null,
+    weight: pet.weightKg != null ? `${pet.weightKg} kg` : null,
+    weightKg: pet.weightKg,
+    sizeCategory: pet.sizeCategory,
+    color: pet.colorCoat?.trim() || pet.color?.trim() || null,
+    purpose: pet.purpose,
+    isNeutered: pet.isNeutered,
+    hasLitters: pet.hasLitters,
+    litterCount: pet.litterCount,
+    hasPedigree: pet.hasPedigree,
+    vaccinationStatus: resolvedVaccinationStatus,
+    lastVaccinatedDate: pet.rabiesVaccineDate ? pet.rabiesVaccineDate.toISOString() : null,
+    lastCheckup: pet.lastCheckup,
     area,
-    about: pet.description || "",
+    about: pet.bio?.trim() || pet.description?.trim() || "",
     photos: uniquePhotos,
     healthBadges,
-    personality: pet.personality || [],
+    personality: combinedPersonality,
     owner: ownerSummary,
     relationship,
     canSwipe,

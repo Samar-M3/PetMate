@@ -28,6 +28,7 @@ export interface ConversationDocument {
 export interface MediaItemInput {
   kind: "image" | "video";
   publicId: string;
+  url?: string;
   format: string;
   bytes: number;
   width: number;
@@ -99,6 +100,60 @@ export const ensureConversation = async (
   }
 };
 
+export const seedInitialMessage = async (
+  matchId: string,
+  senderUid: string,
+  receiverUid: string,
+  text: string,
+  requestId: string
+): Promise<void> => {
+  const trimmed = text.trim();
+  if (!trimmed || !senderUid || !receiverUid) return;
+
+  try {
+    await withTimeout(
+      (async () => {
+        const convRef = firestore.collection("conversations").doc(matchId);
+        // Use deterministic message ID tied to requestId for idempotency
+        const msgRef = convRef.collection("messages").doc(`intro_${requestId}`);
+        const existing = await msgRef.get();
+        if (existing.exists) return;
+
+        const batch = firestore.batch();
+        batch.set(msgRef, {
+          senderUid,
+          type: "text",
+          text: trimmed,
+          isIntroMessage: true,
+          deletedForEveryone: false,
+          deletedFor: [],
+          createdAt: FieldValue.serverTimestamp(),
+        });
+
+        batch.set(
+          convRef,
+          {
+            lastMessage: {
+              text: trimmed,
+              senderUid,
+              type: "text",
+            },
+            lastMessageAt: FieldValue.serverTimestamp(),
+            [`unread.${receiverUid}`]: FieldValue.increment(1),
+          },
+          { merge: true }
+        );
+
+        await batch.commit();
+      })(),
+      5000,
+      `seedInitialMessage(${matchId})`
+    );
+  } catch (error: any) {
+    console.error(`[FirestoreService] ⚠️ seedInitialMessage for match ${matchId}: ${error.message}`);
+  }
+};
+
 export const endConversation = async (
   matchId: string,
   reason: "UNMATCHED" | "BLOCKED" | "PET_DELETED" | "ACCOUNT_SUSPENDED" | string
@@ -128,14 +183,16 @@ export const endConversation = async (
 
 export const deleteConversationCloudinaryAssets = async (conversationId: string): Promise<void> => {
   try {
-    await cloudinary.api.delete_resources_by_prefix(`chat/${conversationId}`, {
-      type: "authenticated",
-      resource_type: "image",
-    });
-    await cloudinary.api.delete_resources_by_prefix(`chat/${conversationId}`, {
-      type: "authenticated",
-      resource_type: "video",
-    });
+    for (const deliveryType of ["upload", "authenticated"] as const) {
+      await cloudinary.api.delete_resources_by_prefix(`chat/${conversationId}`, {
+        type: deliveryType,
+        resource_type: "image",
+      });
+      await cloudinary.api.delete_resources_by_prefix(`chat/${conversationId}`, {
+        type: deliveryType,
+        resource_type: "video",
+      });
+    }
     await cloudinary.api.delete_folder(`chat/${conversationId}`);
   } catch (err) {
     // Non-fatal if folder was empty or already cleaned
@@ -169,6 +226,10 @@ export const deleteCloudinaryAssets = async (
 ): Promise<void> => {
   if (publicIds.length === 0) return;
   try {
+    await cloudinary.api.delete_resources(publicIds, {
+      resource_type: resourceType,
+      type: "upload",
+    });
     await cloudinary.api.delete_resources(publicIds, {
       resource_type: resourceType,
       type: "authenticated",
@@ -207,6 +268,9 @@ export const createMediaMessage = async (
       width: i.width,
       height: i.height,
     };
+    if (i.url) {
+      itemMap.url = i.url;
+    }
     if (i.durationSeconds != null) {
       itemMap.durationSeconds = i.durationSeconds;
     }
@@ -545,7 +609,9 @@ export const getMessageSnapshot = async (
         let signedUrls: Record<string, string> = {};
         if (Array.isArray(data.media)) {
           for (const m of data.media) {
-            if (m.publicId) {
+            if (m.url && typeof m.url === "string") {
+              signedUrls[m.publicId || m.url] = m.url;
+            } else if (m.publicId) {
               signedUrls[m.publicId] = cloudinary.url(m.publicId, {
                 type: "authenticated",
                 sign_url: true,

@@ -5,16 +5,21 @@ import 'package:go_router/go_router.dart';
 import '../../features/admin/presentation/pages/admin_shell.dart';
 import '../../features/auth/domain/entities/user_role.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
-import '../../features/auth/presentation/pages/register_page.dart';
+import '../../features/auth/presentation/pages/forgot_password_page.dart';
+import '../../features/auth/presentation/pages/verify_otp_page.dart';
+import '../../features/auth/presentation/pages/reset_password_page.dart';
+import '../../features/auth/presentation/pages/password_reset_success_page.dart';
 import '../../features/auth/presentation/pages/splash_page.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../../features/home/data/models/connection_request_model.dart';
 import '../../features/home/presentation/pages/home_page.dart';
 import '../../features/home/presentation/pages/requests_page.dart';
+import '../../features/onboarding/presentation/pages/onboarding_flow_page.dart';
 import '../../features/onboarding/presentation/pages/owner_info_page.dart';
-import '../../features/onboarding/presentation/pages/pet_info_page.dart';
+import '../../features/registration/presentation/pages/pet_owner_registration_flow_page.dart';
+import '../../features/registration/presentation/pages/role_selection_page.dart';
 import '../../features/pets/presentation/pages/my_pets_page.dart';
 import '../../features/pets/presentation/pages/pet_details_page.dart';
-import '../../features/pets/presentation/pages/slots_purchase_page.dart';
 import '../../features/seller/presentation/pages/seller_add_product_page.dart';
 import '../../features/seller/presentation/pages/seller_orders_page.dart';
 import '../../features/seller/presentation/pages/seller_order_detail_page.dart';
@@ -32,10 +37,15 @@ import '../../features/shop/presentation/pages/shop_home_page.dart';
 import '../../features/shop/presentation/pages/shop_listing_page.dart';
 import '../../features/shop/presentation/pages/wishlist_page.dart';
 import '../../features/chat/presentation/pages/chat_route_page.dart';
+import '../../features/chat/presentation/pages/message_request_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
+import '../../features/nearby/screens/nearby_screen.dart';
 import '../../features/profile/presentation/pages/notification_settings_page.dart';
 import '../../features/care_events/screens/vet_login_screen.dart';
 import '../../features/care_events/screens/vet_home_screen.dart';
+import '../../features/care_events/screens/appointments/my_appointments_screen.dart';
+import '../../features/meetups/presentation/pages/meetups_page.dart';
+import '../../features/meetups/presentation/pages/meetup_details_page.dart';
 
 class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -54,8 +64,13 @@ class RouterNotifier extends ChangeNotifier {
     final isAuthPage =
         location == '/login' ||
         location == '/register' ||
+        location == '/register/pet-owner' ||
         location == '/seller/register' ||
-        location == '/vet-login';
+        location == '/vet-login' ||
+        location == '/forgot-password' ||
+        location == '/verify-otp' ||
+        location == '/reset-password' ||
+        location == '/password-reset-success';
     final isSplashPage = location == '/splash';
     final isPublicShopPage =
         location == '/shop' ||
@@ -127,21 +142,23 @@ class RouterNotifier extends ChangeNotifier {
         }
       }
 
-      // 3.4. PET_OWNER (and default): Pet setup if no pets, else normal Home
+      // 3.4. PET_OWNER (and default): Registration flow if not completed, else normal Home
       if (role == UserRole.petOwner || role == null) {
-        final hasPets =
-            (authState.user?.pets.isNotEmpty ?? false) ||
-            (authState.onboardingStatus?.hasPets ?? false);
+        final registrationCompleted =
+            authState.user?.registrationCompleted ??
+            authState.isOnboardingCompleted;
 
-        if (!hasPets) {
-          if (location != '/onboarding/pet' &&
+        if (!registrationCompleted) {
+          if (location != '/register/pet-owner' &&
+              location != '/onboarding' &&
+              location != '/onboarding/pet' &&
               location != '/onboarding/owner') {
-            return '/onboarding/pet';
+            return '/register/pet-owner';
           }
           return null;
         }
 
-        if (isAuthPage || isSplashPage) {
+        if (isAuthPage || isSplashPage || location == '/register/pet-owner' || location == '/onboarding') {
           final destination = state.uri.queryParameters['from'];
           if (destination != null && destination.startsWith('/shop/')) {
             return destination;
@@ -171,12 +188,46 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/', builder: (context, state) => const HomePage()),
       GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
       GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => const ForgotPasswordPage(),
+      ),
+      GoRoute(
+        path: '/verify-otp',
+        builder: (context, state) {
+          final email = state.extra as String? ?? '';
+          return VerifyOtpPage(email: email);
+        },
+      ),
+      GoRoute(
+        path: '/reset-password',
+        builder: (context, state) {
+          final data = state.extra as Map<String, dynamic>? ?? {};
+          return ResetPasswordPage(
+            email: data['email'] as String? ?? '',
+            resetToken: data['resetToken'] as String? ?? '',
+          );
+        },
+      ),
+      GoRoute(
+        path: '/password-reset-success',
+        builder: (context, state) => const PasswordResetSuccessPage(),
+      ),
+      GoRoute(
         path: '/register',
-        builder: (context, state) => const RegisterPage(),
+        builder: (context, state) => const RoleSelectionPage(),
+      ),
+      GoRoute(
+        path: '/register/pet-owner',
+        builder: (context, state) => const PetOwnerRegistrationFlowPage(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingFlowPage(),
       ),
       GoRoute(
         path: '/onboarding/pet',
-        builder: (context, state) => const PetInfoPage(),
+        builder: (context, state) =>
+            const PetOwnerRegistrationFlowPage(addPetOnly: true),
       ),
       GoRoute(
         path: '/onboarding/owner',
@@ -220,17 +271,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const MyPetsPage(),
       ),
       GoRoute(
-        path: '/slots',
-        builder: (context, state) =>
-            SlotsPurchasePage(targetPetId: state.uri.queryParameters['petId']),
-      ),
-      GoRoute(
         path: '/profile',
         builder: (context, state) => const ProfilePage(),
       ),
       GoRoute(
         path: '/requests',
         builder: (context, state) => const RequestsPage(),
+      ),
+      GoRoute(
+        path: '/request/:requestId',
+        builder: (context, state) => MessageRequestPage(
+          requestId: state.pathParameters['requestId'] ?? '',
+          initialRequest: state.extra is ConnectionRequestModel
+              ? state.extra as ConnectionRequestModel
+              : null,
+        ),
       ),
       GoRoute(
         path: '/pet/:petId',
@@ -287,8 +342,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const NotificationsPage(),
       ),
       GoRoute(
+        path: '/nearby',
+        builder: (context, state) => const NearbyScreen(),
+      ),
+      GoRoute(
         path: '/settings/notifications',
         builder: (context, state) => const NotificationSettingsPage(),
+      ),
+      GoRoute(
+        path: '/appointments',
+        builder: (context, state) => const MyAppointmentsScreen(),
+      ),
+      GoRoute(
+        path: '/appointments/:id',
+        builder: (context, state) => const MyAppointmentsScreen(),
+      ),
+      GoRoute(
+        path: '/meetups',
+        builder: (context, state) => const MeetupsPage(),
+      ),
+      GoRoute(
+        path: '/meetups/:id',
+        builder: (context, state) => MeetupDetailsPage(
+          meetupId: state.pathParameters['id'] ?? '',
+        ),
       ),
     ],
   );

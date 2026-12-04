@@ -25,11 +25,41 @@ enum RequestStatus {
   DECLINED
   REJECTED
   EXPIRED
+  CANCELLED
 }
 
 enum MatchStatus {
   ACTIVE
   ENDED
+}
+
+enum MeetupType {
+  SOCIAL
+  COMPATIBILITY
+  BREEDING
+}
+
+enum MeetupStatus {
+  PENDING
+  CONFIRMED
+  RESCHEDULE_REQUESTED
+  DECLINED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum MeetupResponseStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  RESCHEDULE_REQUESTED
+}
+
+enum MeetupAttendanceStatus {
+  PENDING
+  ATTENDED
+  NO_SHOW
 }
 
 enum ApplicationType {
@@ -77,17 +107,60 @@ enum StoreStatus {
   SUSPENDED
 }
 
+enum PetSpecies {
+  DOG
+  CAT
+  BIRD
+  RABBIT
+  HAMSTER
+  OTHER
+}
+
+enum PetPurpose {
+  COMPANION
+  MATING
+  BOTH
+}
+
+enum PetSizeCategory {
+  SMALL
+  MEDIUM
+  LARGE
+}
+
+enum PetVaccinationStatus {
+  FULL
+  PARTIAL
+  NONE
+}
+
+enum PetLastCheckup {
+  THIS_MONTH
+  THREE_MONTHS
+  SIX_MONTHS
+  UNKNOWN
+}
+
+enum PetProfileStatus {
+  DRAFT
+  COMPLETE
+}
+
 model User {
-  id                  String   @id @default(uuid())
-  firebaseUid         String   @unique @map("firebase_uid")
-  email               String?
-  phoneNumber         String?  @map("phone_number")
-  role                Role     @default(PET_OWNER)
-  isActive            Boolean  @default(true) @map("is_active")
-  onboardingCompleted Boolean  @default(false) @map("onboarding_completed")
-  mustChangePassword  Boolean  @default(false) @map("must_change_password")
-  createdAt           DateTime @default(now()) @map("created_at")
-  updatedAt           DateTime @updatedAt @map("updated_at")
+  id                    String   @id @default(uuid())
+  firebaseUid           String   @unique @map("firebase_uid")
+  email                 String?
+  phoneNumber           String?  @map("phone_number")
+  passwordHash          String?  @map("password_hash")
+  role                  Role     @default(PET_OWNER)
+  isActive              Boolean  @default(true) @map("is_active")
+  onboardingCompleted   Boolean  @default(false) @map("onboarding_completed")
+  registrationCompleted Boolean  @default(false) @map("registration_completed")
+  isEmailVerified       Boolean  @default(false) @map("is_email_verified")
+  isPhoneVerified       Boolean  @default(false) @map("is_phone_verified")
+  mustChangePassword    Boolean  @default(false) @map("must_change_password")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
 
   profile                Profile?
   pets                   Pet[]
@@ -118,6 +191,10 @@ model User {
   appointments           Appointment[]
   veterinarian           Veterinarian?
   passwordSetup          VeterinarianPasswordSetup?
+  proposedMeetups        Meetup[]                   @relation("MeetupProposer")
+  meetupParticipations   MeetupParticipant[]
+  meetupProposalsSent    MeetupRescheduleProposal[] @relation("MeetupProposalAuthor")
+  meetupProposalsReplied MeetupRescheduleProposal[] @relation("MeetupProposalResponder")
 
   @@map("users")
 }
@@ -138,44 +215,81 @@ model AdminAuditLog {
 }
 
 model Profile {
-  id                String   @id @default(uuid())
-  userId            String   @unique @map("user_id")
-  username          String?  @unique
-  fullName          String?  @map("full_name")
-  profilePictureUrl String?  @map("profile_picture_url")
-  imageUrl          String?  @map("image_url")
-  imagePublicId     String?  @map("image_public_id")
-  location          String?
-  area              String?
-  bio               String?
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  id                    String    @id @default(uuid())
+  userId                String    @unique @map("user_id")
+  username              String?   @unique
+  fullName              String?   @map("full_name")
+  displayName           String?   @map("display_name")
+  profilePictureUrl     String?   @map("profile_picture_url")
+  imageUrl              String?   @map("image_url")
+  avatarUrl             String?   @map("avatar_url")
+  imagePublicId         String?   @map("image_public_id")
+  phone                 String?   @map("phone")
+  location              String?
+  area                  String?
+  city                  String?
+  district              String?
+  latitude              Float?
+  longitude             Float?
+  locationEnabled       Boolean   @default(false) @map("location_enabled")
+  locationUpdatedAt     DateTime? @map("location_updated_at")
+  bio                   String?
+  onboardingStep        Int       @default(1) @map("onboarding_step")
+  onboardingCompleted   Boolean   @default(false) @map("onboarding_completed")
+  registrationCompleted Boolean   @default(false) @map("registration_completed")
+  isEmailVerified       Boolean   @default(false) @map("is_email_verified")
+  isPhoneVerified       Boolean   @default(false) @map("is_phone_verified")
+  termsAcceptedAt       DateTime? @map("terms_accepted_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([locationEnabled, latitude, longitude])
   @@map("profiles")
 }
 
 model Pet {
-  id                String    @id @default(uuid())
-  userId            String    @map("user_id")
+  id                String               @id @default(uuid())
+  userId            String               @map("user_id")
   name              String
-  profilePictureUrl String?   @map("profile_picture_url")
-  imageUrl          String?   @map("image_url")
-  imagePublicId     String?   @map("image_public_id")
-  animalType        String?   @map("animal_type")
+  profilePictureUrl String?              @map("profile_picture_url")
+  imageUrl          String?              @map("image_url")
+  imagePublicId     String?              @map("image_public_id")
+  animalType        String?              @map("animal_type")
+  species           PetSpecies?
+  speciesOther      String?              @map("species_other")
   breed             String?
   gender            String?
-  dateOfBirth       DateTime? @map("date_of_birth")
+  dateOfBirth       DateTime?            @map("date_of_birth")
   color             String?
-  personality       String[]  @default([])
-  vaccinationStatus String?   @map("vaccination_status")
+  colorCoat         String?              @map("color_coat")
+  personality       String[]             @default([])
+  temperament       String[]             @default([])
+  purpose           PetPurpose           @default(COMPANION)
+  isNeutered        Boolean              @default(false) @map("is_neutered")
+  hasLitters        Boolean?             @map("has_litters")
+  litterCount       Int?                 @map("litter_count")
+  weightKg          Float?               @map("weight_kg")
+  sizeCategory      PetSizeCategory?     @map("size_category")
+  hasPedigree       Boolean              @default(false) @map("has_pedigree")
+  pedigreeCertUrl   String?              @map("pedigree_cert_url")
+  bio               String?
+  city              String?
+  district          String?
+  vaccinationStatus String?              @map("vaccination_status")
+  vaccinationLevel  PetVaccinationStatus @default(NONE) @map("vaccination_level")
+  rabiesVaccineDate DateTime?            @map("rabies_vaccine_date")
   allergies         String?
+  healthNotes       String?              @map("health_notes")
+  lastCheckup       PetLastCheckup?      @map("last_checkup")
+  vetRecordUrls     String[]             @default([]) @map("vet_record_urls")
   description       String?
-  isActive          Boolean   @default(false) @map("is_active")
-  activatedAt       DateTime? @map("activated_at")
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
+  profileStatus     PetProfileStatus     @default(DRAFT) @map("profile_status")
+  isActive          Boolean              @default(false) @map("is_active")
+  activatedAt       DateTime?            @map("activated_at")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
 
   user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   images           PetImage[]
@@ -183,11 +297,13 @@ model Pet {
   swipesReceived   PetSwipe[]          @relation("PetSwipesReceived")
   requestsSent     ConnectionRequest[] @relation("PetRequestsSent")
   requestsReceived ConnectionRequest[] @relation("PetRequestsReceived")
-  matchesAsPetA    Match[]             @relation("MatchesAsPetA")
-  matchesAsPetB    Match[]             @relation("MatchesAsPetB")
+  matchesAsPetA        Match[]             @relation("MatchesAsPetA")
+  matchesAsPetB        Match[]             @relation("MatchesAsPetB")
+  meetupParticipations MeetupParticipant[]
 
   @@index([userId])
   @@index([animalType, gender])
+  @@index([profileStatus, isNeutered, purpose])
   @@map("pets")
 }
 
@@ -196,7 +312,9 @@ model PetImage {
   petId         String   @map("pet_id")
   imageUrl      String   @map("image_url")
   imagePublicId String   @map("image_public_id")
+  position      Int      @default(0)
   isMain        Boolean  @default(false) @map("is_main")
+  isPrimary     Boolean  @default(false) @map("is_primary")
   createdAt     DateTime @default(now()) @map("created_at")
 
   pet Pet @relation(fields: [petId], references: [id], onDelete: Cascade)
@@ -227,15 +345,18 @@ model PetSwipe {
 }
 
 model ConnectionRequest {
-  id             String        @id @default(uuid())
-  senderUserId   String        @map("sender_user_id")
-  senderPetId    String        @map("sender_pet_id")
-  receiverUserId String        @map("receiver_user_id")
-  receiverPetId  String        @map("receiver_pet_id")
-  status         RequestStatus @default(PENDING)
-  createdAt      DateTime      @default(now()) @map("created_at")
-  respondedAt    DateTime?     @map("responded_at")
-  expiresAt      DateTime?     @map("expires_at")
+  id               String        @id @default(uuid())
+  senderUserId     String        @map("sender_user_id")
+  senderPetId      String        @map("sender_pet_id")
+  receiverUserId   String        @map("receiver_user_id")
+  receiverPetId    String        @map("receiver_pet_id")
+  status           RequestStatus @default(PENDING)
+  initialMessage   String?       @map("initial_message") @db.VarChar(300)
+  initialMessageAt DateTime?     @map("initial_message_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  respondedAt      DateTime?     @map("responded_at")
+  cancelledAt      DateTime?     @map("cancelled_at")
+  expiresAt        DateTime?     @map("expires_at")
 
   senderUser   User @relation("RequestsSent", fields: [senderUserId], references: [id], onDelete: Cascade)
   receiverUser User @relation("RequestsReceived", fields: [receiverUserId], references: [id], onDelete: Cascade)
@@ -264,6 +385,7 @@ model Match {
   petA    Pet          @relation("MatchesAsPetA", fields: [petAId], references: [id], onDelete: Cascade)
   petB    Pet          @relation("MatchesAsPetB", fields: [petBId], references: [id], onDelete: Cascade)
   reports ChatReport[]
+  meetups Meetup[]
 
   @@unique([petAId, petBId])
   @@index([petAId, status])
@@ -852,4 +974,96 @@ model NotificationPreference {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preferences")
+}
+
+model PasswordResetOTP {
+  id                  String    @id @default(uuid())
+  email               String
+  otpHash             String    @map("otp_hash")
+  expiresAt           DateTime  @map("expires_at")
+  attempts            Int       @default(0)
+  maxAttempts         Int       @default(5) @map("max_attempts")
+  consumed            Boolean   @default(false)
+  resetToken          String?   @unique @map("reset_token")
+  resetTokenExpiresAt DateTime? @map("reset_token_expires_at")
+  resetTokenConsumed  Boolean   @default(false) @map("reset_token_consumed")
+  ipAddress           String?   @map("ip_address")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  @@index([email, consumed])
+  @@map("password_reset_otps")
+}
+
+model Meetup {
+  id               String       @id @default(uuid())
+  matchId          String       @map("match_id")
+  proposerId       String       @map("proposer_id")
+  type             MeetupType
+  status           MeetupStatus @default(PENDING)
+  scheduledAt      DateTime     @map("scheduled_at")
+  location         String
+  locationDetails  String?      @map("location_details")
+  notes            String?
+  activeProposalId String?      @map("active_proposal_id")
+  cancelledBy      String?      @map("cancelled_by")
+  cancelledAt      DateTime?    @map("cancelled_at")
+  cancelReason     String?      @map("cancel_reason")
+  createdAt        DateTime     @default(now()) @map("created_at")
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  match        Match                      @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  proposer     User                       @relation("MeetupProposer", fields: [proposerId], references: [id], onDelete: Cascade)
+  participants MeetupParticipant[]
+  proposals    MeetupRescheduleProposal[]
+
+  @@index([matchId, status])
+  @@index([status, scheduledAt])
+  @@index([proposerId])
+  @@map("meetups")
+}
+
+model MeetupParticipant {
+  id                   String                 @id @default(uuid())
+  meetupId             String                 @map("meetup_id")
+  userId               String                 @map("user_id")
+  petId                String                 @map("pet_id")
+  role                 String
+  responseStatus       MeetupResponseStatus   @default(PENDING) @map("response_status")
+  respondedAt          DateTime?              @map("responded_at")
+  attendanceStatus     MeetupAttendanceStatus @default(PENDING) @map("attendance_status")
+  attendanceReportedAt DateTime?              @map("attendance_reported_at")
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @updatedAt @map("updated_at")
+
+  meetup Meetup @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pet    Pet    @relation(fields: [petId], references: [id], onDelete: Cascade)
+
+  @@unique([meetupId, userId])
+  @@index([userId, responseStatus])
+  @@index([petId])
+  @@map("meetup_participants")
+}
+
+model MeetupRescheduleProposal {
+  id                      String               @id @default(uuid())
+  meetupId                String               @map("meetup_id")
+  proposedById            String               @map("proposed_by_id")
+  proposedScheduledAt     DateTime             @map("proposed_scheduled_at")
+  proposedLocation        String               @map("proposed_location")
+  proposedLocationDetails String?              @map("proposed_location_details")
+  reason                  String?
+  status                  MeetupResponseStatus @default(PENDING)
+  respondedById           String?              @map("responded_by_id")
+  respondedAt             DateTime?            @map("responded_at")
+  createdAt               DateTime             @default(now()) @map("created_at")
+
+  meetup      Meetup @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  proposedBy  User   @relation("MeetupProposalAuthor", fields: [proposedById], references: [id], onDelete: Cascade)
+  respondedBy User?  @relation("MeetupProposalResponder", fields: [respondedById], references: [id], onDelete: SetNull)
+
+  @@index([meetupId, status])
+  @@index([proposedById])
+  @@map("meetup_reschedule_proposals")
 }

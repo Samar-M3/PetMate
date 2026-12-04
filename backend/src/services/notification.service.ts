@@ -13,6 +13,7 @@ export type NotificationCategory =
   | "messages"
   | "requests"
   | "matches"
+  | "meetups"
   | "orders"
   | "system";
 
@@ -55,13 +56,21 @@ export function resolveLocalizedText(text: LocalizedText, locale: string = "en")
   return text.en;
 }
 
-export function getChannelIdForCategory(category: NotificationCategory): string {
+export function getChannelIdForCategory(
+  category: NotificationCategory,
+  type?: string
+): string {
+  if (type === "appointment_status" || type?.startsWith("appointment")) {
+    return "vet_updates";
+  }
   switch (category) {
     case "messages":
       return "messages";
     case "requests":
     case "matches":
       return "requests_matches";
+    case "meetups":
+      return "meetups";
     case "orders":
       return "orders";
     case "system":
@@ -239,9 +248,9 @@ export class NotificationService {
       }
     }
 
-    // Persist notification to Firestore for in-app notification center & cross-device sync
+    // Persist non-chat notifications to Firestore for in-app notification center & cross-device sync
     let notificationId: string | undefined;
-    if (user.firebaseUid) {
+    if (user.firebaseUid && options.category !== "messages") {
       try {
         const notifRef = firestore
           .collection("users")
@@ -272,8 +281,13 @@ export class NotificationService {
       return { sent: false, successCount: 0, failureCount: 0 };
     }
 
-    const channelId = getChannelIdForCategory(options.category);
-    const isChat = options.category === "messages";
+    const channelId = getChannelIdForCategory(options.category, options.type);
+    const isHighPriority =
+      options.category === "messages" ||
+      options.category === "matches" ||
+      options.category === "requests" ||
+      options.category === "meetups" ||
+      channelId === "vet_updates";
 
     // Group device tokens by locale so title/body match the device language
     const tokensByLocale = new Map<string, string[]>();
@@ -300,11 +314,12 @@ export class NotificationService {
         },
         data: stringData,
         android: {
-          priority: isChat ? "high" : "normal",
+          priority: isHighPriority ? "high" : "normal",
           notification: {
             channelId,
+            color: "#7C9082",
             tag: options.collapseKey,
-            priority: isChat ? "high" : "default",
+            priority: isHighPriority ? "high" : "default",
             defaultSound: true,
           },
         },
@@ -430,11 +445,13 @@ export class NotificationService {
       category: "system",
       type: "appointment_status",
       title: {
-        en: "Appointment Update 🩺",
-        ne: "भेटघाटको जानकारी 🩺",
+        en: "Vet Appointment",
+        ne: "भेटघाटको जानकारी",
       },
       body: {
-        en: `Your appointment with ${vetName || "the vet"} is ${status.toLowerCase()}.`,
+        en: vetName
+          ? `Your appointment with ${vetName} is ${status.toLowerCase()}.`
+          : "Your appointment has been updated.",
         ne: `तपाईंको डाक्टरसँगको भेटघाट ${status.toLowerCase()} भएको छ।`,
       },
       data: {

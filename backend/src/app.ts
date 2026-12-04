@@ -1,6 +1,8 @@
 import express, { type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
+import authRoutes from "./modules/auth/auth.routes.ts";
 import usersRoutes from "./modules/users/users.routes.ts";
+import profileRoutes from "./modules/profile/profile.routes.ts";
 import petsRoutes from "./modules/pets/pets.routes.ts";
 import uploadsRoutes from "./modules/uploads/uploads.routes.ts";
 import shopRoutes from "./modules/shop/shop.routes.ts";
@@ -13,6 +15,8 @@ import veterinariansRoutes from "./modules/veterinarians/veterinarians.routes.ts
 import sellersRoutes from "./modules/sellers/sellers.routes.ts";
 import appointmentsRoutes from "./modules/appointments/appointments.routes.ts";
 import { devicesRouter, notificationsRouter } from "./modules/notifications/notifications.routes.ts";
+import ownersRoutes from "./modules/owners/owners.routes.ts";
+import meetupRoutes from "./modules/meetups/meetup.routes.ts";
 import { errorHandler, AppError } from "./middleware/errorHandler.ts";
 import { sendSuccess } from "./utils/apiResponse.ts";
 
@@ -80,8 +84,17 @@ app.get("/api/health", healthHandler);
 app.get("/api/v1/health", healthHandler);
 
 // Feature Routes (support both /api and /api/v1 prefixes)
+app.use("/api/auth", authRoutes);
+app.use("/api/v1/auth", authRoutes);
+
 app.use("/api/users", usersRoutes);
 app.use("/api/v1/users", usersRoutes);
+
+app.use("/api/owners", ownersRoutes);
+app.use("/api/v1/owners", ownersRoutes);
+
+app.use("/api/profile", profileRoutes);
+app.use("/api/v1/profile", profileRoutes);
 
 app.use("/api/pets", petsRoutes);
 app.use("/api/v1/pets", petsRoutes);
@@ -118,6 +131,9 @@ app.use("/api/v1/devices", devicesRouter);
 
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/v1/notifications", notificationsRouter);
+
+app.use("/api/meetups", meetupRoutes);
+app.use("/api/v1/meetups", meetupRoutes);
 
 app.use("/api", matchingRoutes);
 app.use("/api/v1", matchingRoutes);

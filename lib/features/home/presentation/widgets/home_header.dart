@@ -3,30 +3,168 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/services/in_app_notification_service.dart';
-import '../../../../core/widgets/app_network_image.dart';
-import '../../../auth/presentation/providers/auth_provider.dart';
+import '../providers/discovery_provider.dart';
 
 class HomeHeader extends ConsumerWidget {
-  final VoidCallback onProfileTap;
-
-  const HomeHeader({super.key, required this.onProfileTap});
+  const HomeHeader({super.key});
 
   static const Color _deepTeal = Color(0xFF0F5C57);
-  static const Color _sageGreen = Color(0xFFE8F0EA);
   static const Color _softCoral = Color(0xFFE16F52);
   static const Color _darkText = Color(0xFF293A37);
 
+  void _showBreedSearchSheet(BuildContext context, WidgetRef ref) {
+    final controller = TextEditingController();
+    final discoveryNotifier = ref.read(discoveryProvider.notifier);
+    final currentBreedFilter = ref.read(discoveryProvider).breedFilter;
+    
+    if (currentBreedFilter != null) {
+      controller.text = currentBreedFilter;
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Search by Breed',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: _darkText,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, color: _darkText),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Enter a breed name (e.g., Golden Retriever, Persian, Labrador)',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Color(0xFF6B7A75),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: 'Breed name',
+                  prefixIcon: const Icon(Icons.search_rounded, color: _deepTeal),
+                  filled: true,
+                  fillColor: const Color(0xFFF5F8F6),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  suffixIcon: currentBreedFilter != null
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded, color: _darkText),
+                          onPressed: () => controller.clear(),
+                        )
+                      : null,
+                ),
+                textInputAction: TextInputAction.search,
+                onSubmitted: (value) {
+                  final trimmed = value.trim();
+                  discoveryNotifier.setBreedFilter(trimmed.isEmpty ? null : trimmed);
+                  Navigator.pop(context);
+                },
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        discoveryNotifier.setBreedFilter(null);
+                        controller.clear();
+                        Navigator.pop(context);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _darkText,
+                        side: const BorderSide(color: Color(0xFFE0E8E2)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      child: const Text(
+                        'Clear Filter',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () {
+                        final trimmed = controller.text.trim();
+                        discoveryNotifier.setBreedFilter(trimmed.isEmpty ? null : trimmed);
+                        Navigator.pop(context);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _softCoral,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                      child: const Text(
+                        'Search',
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (currentBreedFilter != null) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: Text(
+                    'Currently filtering: "$currentBreedFilter"',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: _softCoral,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(authStateProvider).user;
     final unreadNotifications = ref.watch(unreadNotificationsCountProvider);
-    final profile = user?.profile;
-    final avatarUrl = profile?.effectiveImageUrl ?? profile?.profilePictureUrl;
-    final initial = (profile?.fullName != null && profile!.fullName!.isNotEmpty)
-        ? profile.fullName![0].toUpperCase()
-        : (user?.email != null && user!.email!.isNotEmpty)
-        ? user.email![0].toUpperCase()
-        : 'P';
+    final breedFilter = ref.watch(discoveryProvider.select((s) => s.breedFilter));
+    final hasBreedFilter = breedFilter != null && breedFilter.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
@@ -43,20 +181,21 @@ class HomeHeader extends ConsumerWidget {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: _deepTeal,
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      color: _deepTeal.withValues(alpha: 0.22),
+                      color: _deepTeal.withValues(alpha: 0.18),
                       blurRadius: 8,
                       offset: const Offset(0, 3),
                     ),
                   ],
                 ),
-                child: const Icon(
-                  Icons.pets_rounded,
-                  color: Colors.white,
-                  size: 20,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.asset(
+                    'assets/icons/petmate-logo.png',
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -83,7 +222,7 @@ class HomeHeader extends ConsumerWidget {
             ],
           ),
 
-          // Notification Bell & User Profile Avatar
+          // Notification Bell, Search, & Location
           Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -131,24 +270,60 @@ class HomeHeader extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              GestureDetector(
-                onTap: onProfileTap,
-                child: Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _sageGreen,
-                    border: Border.all(
-                      color: _deepTeal.withValues(alpha: 0.25),
-                      width: 1.5,
+              const SizedBox(width: 8),
+              // Search Icon
+              Material(
+                color: Colors.white,
+                shape: const CircleBorder(),
+                elevation: 0,
+                child: InkWell(
+                  onTap: () => _showBreedSearchSheet(context, ref),
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: hasBreedFilter ? _softCoral : const Color(0xFFE0E8E2),
+                        width: hasBreedFilter ? 2.0 : 1.0,
+                      ),
+                    ),
+                    child: Center(
+                      child: Icon(
+                        Icons.search_rounded,
+                        color: hasBreedFilter ? _softCoral : _darkText,
+                        size: 21,
+                      ),
                     ),
                   ),
-                  child: UserAvatar(
-                    imageUrl: avatarUrl,
-                    radius: 18,
-                    initials: initial,
-                    onTap: onProfileTap,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: Colors.white,
+                shape: const CircleBorder(),
+                elevation: 0,
+                child: InkWell(
+                  onTap: () => context.push('/nearby'),
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFFE0E8E2),
+                        width: 1.0,
+                      ),
+                    ),
+                    child: const Center(
+                      child: Icon(
+                        Icons.location_on_outlined,
+                        color: _darkText,
+                        size: 21,
+                      ),
+                    ),
                   ),
                 ),
               ),

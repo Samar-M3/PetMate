@@ -21,6 +21,7 @@ import '../widgets/date_separator.dart';
 import '../widgets/matched_pair_avatar.dart';
 import 'media_preview_page.dart';
 import '../widgets/message_status_widget.dart';
+import '../../../meetups/presentation/pages/schedule_meetup_page.dart';
 import 'media_viewer_page.dart';
 
 class ChatDetailPage extends ConsumerStatefulWidget {
@@ -32,7 +33,8 @@ class ChatDetailPage extends ConsumerStatefulWidget {
   ConsumerState<ChatDetailPage> createState() => _ChatDetailPageState();
 }
 
-class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
+class _ChatDetailPageState extends ConsumerState<ChatDetailPage>
+    with WidgetsBindingObserver {
   final TextEditingController _textController = TextEditingController();
   final FocusNode _inputFocusNode = FocusNode();
   final ScrollController _scrollController = ScrollController();
@@ -52,6 +54,7 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _activeConversationNotifier = ref.read(activeConversationProvider.notifier);
     _textController.addListener(_onTextChanged);
     _scrollController.addListener(_onScroll);
@@ -63,6 +66,19 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
       ref.read(fcmServiceProvider).checkAndPromptPermission(context);
       _initChat();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.invalidate(singleConversationProvider(widget.match.matchId));
+      ref.invalidate(
+        messagesStreamProvider((
+          matchId: widget.match.matchId,
+          limit: _messageLimit,
+        )),
+      );
+    }
   }
 
   void _onTextChanged() {
@@ -84,6 +100,22 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
     }
 
     if (!mounted) return;
+
+    final currentMsgState = ref.read(
+      messagesStreamProvider((
+        matchId: widget.match.matchId,
+        limit: _messageLimit,
+      )),
+    );
+    if (currentMsgState.hasError) {
+      ref.invalidate(singleConversationProvider(widget.match.matchId));
+      ref.invalidate(
+        messagesStreamProvider((
+          matchId: widget.match.matchId,
+          limit: _messageLimit,
+        )),
+      );
+    }
 
     _syncReadAndDeliveredState();
   }
@@ -189,6 +221,7 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     Future.microtask(() => _activeConversationNotifier.setActive(null));
     _scrollController.removeListener(_onScroll);
     _inputFocusNode.dispose();
@@ -770,11 +803,33 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
                         }
                         if (messagesAsync.hasError) {
                           return Center(
-                            child: Text(
-                              'Unable to load messages: ${messagesAsync.error}',
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Unable to load messages: ${messagesAsync.error}',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton.icon(
+                                  onPressed: () {
+                                    ref.invalidate(
+                                      singleConversationProvider(match.matchId),
+                                    );
+                                    ref.invalidate(
+                                      messagesStreamProvider((
+                                        matchId: match.matchId,
+                                        limit: _messageLimit,
+                                      )),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  label: const Text('Retry'),
+                                ),
+                              ],
                             ),
                           );
                         }
@@ -1167,10 +1222,41 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
         ),
       ),
       actions: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: TextButton.icon(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ScheduleMeetupPage(match: match),
+                ),
+              );
+            },
+            style: TextButton.styleFrom(
+              backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+              foregroundColor: AppColors.primaryDark,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+            icon: const Icon(Icons.calendar_month_rounded, size: 16),
+            label: const Text(
+              'Meetup',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
         PopupMenuButton<String>(
           icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
           onSelected: (val) {
-            if (val == 'pet_info') {
+            if (val == 'schedule_meetup') {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ScheduleMeetupPage(match: match),
+                ),
+              );
+            } else if (val == 'pet_info') {
               context.push('/pet/${match.otherPet.id}');
             } else if (val == 'owner_info') {
               context.push('/owner/${match.otherOwner.id}');
@@ -1185,6 +1271,16 @@ class _ChatDetailPageState extends ConsumerState<ChatDetailPage> {
             }
           },
           itemBuilder: (ctx) => [
+            const PopupMenuItem(
+              value: 'schedule_meetup',
+              child: Row(
+                children: [
+                  Icon(Icons.calendar_month_rounded, size: 18, color: AppColors.primary),
+                  SizedBox(width: 10),
+                  Text('Schedule a Meetup'),
+                ],
+              ),
+            ),
             const PopupMenuItem(
               value: 'privacy',
               child: Row(

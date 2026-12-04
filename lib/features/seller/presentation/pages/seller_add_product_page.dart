@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/api_client.dart';
 import '../../../../core/services/cloudinary_service.dart';
+import '../../../../core/widgets/validated_form.dart';
 import '../../../shop/presentation/providers/shop_providers.dart';
 import '../providers/seller_provider.dart';
 
@@ -21,7 +22,7 @@ class SellerAddProductPage extends ConsumerStatefulWidget {
 }
 
 class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
-  final _formKey = GlobalKey<FormState>();
+  final _formController = ValidatedFormController();
   final _scrollController = ScrollController();
 
   // Controllers for text fields
@@ -156,7 +157,6 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
       }
 
       final picker = ImagePicker();
-      final remaining = _maxImages - _selectedImages.length;
       List<XFile> picked = [];
 
       try {
@@ -273,7 +273,6 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
 
   void _reorderImages(int oldIndex, int newIndex) {
     setState(() {
-      if (newIndex > oldIndex) newIndex--;
       final item = _selectedImages.removeAt(oldIndex);
       _selectedImages.insert(newIndex, item);
     });
@@ -289,7 +288,7 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
   }
 
   Future<void> _submitProduct({required bool publish}) async {
-    if (!_formKey.currentState!.validate()) {
+    if (!_formController.validate(() => setState(() {}))) {
       _scrollController.animateTo(
         0,
         duration: const Duration(milliseconds: 300),
@@ -493,8 +492,8 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
         ),
       ),
       body: Form(
-        key: _formKey,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
+        key: _formController.formKey,
+        autovalidateMode: _formController.autovalidateMode,
         child: SingleChildScrollView(
           controller: _scrollController,
           padding: const EdgeInsets.all(16),
@@ -548,7 +547,7 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
                               ),
                             )
                           : DropdownButtonFormField<String>(
-                              value: _selectedCategoryId,
+                              initialValue: _selectedCategoryId,
                               decoration: _inputDecoration('Category'),
                               items: _categories.map((cat) {
                                 final isChild = cat['isChild'] as bool;
@@ -782,7 +781,7 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
                       ),
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
-                        value: _selectedPetType,
+                        initialValue: _selectedPetType,
                         decoration: _inputDecoration('Pet Type'),
                         items: _petTypes
                             .map(
@@ -820,7 +819,7 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
                           'Featured products appear in the homepage spotlight',
                           style: TextStyle(fontSize: 11),
                         ),
-                        activeColor: AppColors.primary,
+                        activeThumbColor: AppColors.primary,
                       ),
                     ],
                   ),
@@ -1004,7 +1003,7 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: _selectedImages.length,
-            onReorder: _reorderImages,
+            onReorderItem: _reorderImages,
             itemBuilder: (context, index) {
               final img = _selectedImages[index];
               return Container(
@@ -1208,8 +1207,6 @@ class _ProductImageEntry {
   _ProductImageEntry({
     required this.bytes,
     required this.name,
-    this.uploadedUrl,
     this.isUploading = false,
-    this.errorMessage,
   });
 }

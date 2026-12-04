@@ -96,6 +96,10 @@ describe("NotificationService & Endpoints", () => {
     assert.equal(getChannelIdForCategory("matches"), "requests_matches");
     assert.equal(getChannelIdForCategory("orders"), "orders");
     assert.equal(getChannelIdForCategory("system"), "system");
+    assert.equal(
+      getChannelIdForCategory("system", "appointment_status"),
+      "vet_updates"
+    );
   });
 
   test("Token registration reassigns token and enforces 10 tokens limit", async () => {
