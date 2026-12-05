@@ -5,7 +5,9 @@ class AppConfig {
   static const String appVersion = '1.0.0';
 
   // Laptop local LAN IP for physical device testing over Wi-Fi
-  static const String defaultLanIp = 'localhost';
+  // Use '10.0.2.2' for Android emulator (maps to host's localhost)
+  // Use your actual LAN IP (e.g., '10.10.9.90') for physical device over Wi-Fi
+  static const String defaultLanIp = '10.0.2.2';
 
   // Backend host:
   // - Web / Windows desktop -> localhost
