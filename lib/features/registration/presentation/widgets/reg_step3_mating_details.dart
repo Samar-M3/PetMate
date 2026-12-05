@@ -94,6 +94,18 @@ class RegStep3MatingDetailsState extends ConsumerState<RegStep3MatingDetails> {
       if (picked == null) return;
 
       final bytes = await picked.readAsBytes();
+      if (bytes.lengthInBytes > 5 * 1024 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Certificate image must be under 5 MB.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        }
+        return;
+      }
+
       setState(() => _isUploadingCert = true);
       final asset = await ref.read(registrationServiceProvider).uploadImage(
             bytes: bytes,

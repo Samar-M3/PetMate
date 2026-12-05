@@ -10,6 +10,7 @@ import 'package:petmatee/features/care_events/screens/vet_management/vet_admin_d
 import 'package:petmatee/features/care_events/screens/vet_management/edit_vet_profile_screen.dart';
 import 'package:petmatee/features/care_events/utils/care_format.dart';
 import 'package:petmatee/core/constants/app_colors.dart';
+import 'package:petmatee/core/widgets/double_back_exit_wrapper.dart';
 
 class VetHomeScreen extends ConsumerStatefulWidget {
   const VetHomeScreen({super.key});
@@ -97,8 +98,14 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen>
     final myVetAsync = ref.watch(myVetProfileProvider);
     final vet = cachedVet ?? myVetAsync.value;
 
+    // During initial load or password setup, vet may be null temporarily
     if (vet == null) {
-      if (myVetAsync.isLoading) {
+      if (myVetAsync.isLoading || myVetAsync.isRefreshing) {
+        return const _LoadingScaffold();
+      }
+      // If vet profile failed to load (e.g., password setup required), show loading
+      // The VetShell will handle password setup dialog
+      if (myVetAsync.hasError) {
         return const _LoadingScaffold();
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -115,7 +122,8 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen>
 
     final appointmentsAsync = ref.watch(appointmentsProvider);
 
-    return Scaffold(
+    return DoubleBackExitWrapper(
+      child: Scaffold(
       backgroundColor: AppColors.cream,
       appBar: _buildAppBar(vet),
       body: RefreshIndicator(
@@ -155,7 +163,7 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen>
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildSectionHeader('Patient Appointments'),
+                          Expanded(child: _buildSectionHeader('Patient Appointments')),
                           TextButton.icon(
                             style: TextButton.styleFrom(
                               foregroundColor: AppColors.primary,
@@ -234,6 +242,7 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen>
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -449,18 +458,21 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen>
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            vet.specialty,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              vet.specialty,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ),
@@ -546,76 +558,107 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen>
     final completed = vetAppts.where((a) => a.status.toUpperCase() == 'COMPLETED').length;
     final cancelled = vetAppts.where((a) => a.status.toUpperCase() == 'CANCELLED').length;
 
-    return Row(
-      children: [
-        Expanded(
-          child: _MetricCard(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow = constraints.maxWidth < 320;
+        final cards = [
+          _MetricCard(
             title: 'Upcoming',
             count: upcoming.toString(),
             icon: Icons.event_rounded,
             color: AppColors.success,
             bgColor: AppColors.success.withValues(alpha: 0.1),
-            trend: '+12%',
-            trendPositive: true,
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _MetricCard(
+          _MetricCard(
             title: 'Completed',
             count: completed.toString(),
             icon: Icons.task_alt_rounded,
             color: AppColors.primary,
             bgColor: AppColors.primary.withValues(alpha: 0.1),
-            trend: '+8%',
-            trendPositive: true,
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _MetricCard(
+          _MetricCard(
             title: 'Total Patients',
             count: vetAppts.length.toString(),
             icon: Icons.pets_rounded,
             color: AppColors.terracotta,
             bgColor: AppColors.terracotta.withValues(alpha: 0.1),
-            trend: cancelled > 0 ? '$cancelled cancelled' : 'This month',
-            trendPositive: cancelled == 0,
+            badge: cancelled > 0 ? '$cancelled cancelled' : null,
+            badgePositive: false,
           ),
-        ),
-      ],
+        ];
+
+        if (isNarrow) {
+          return Column(
+            children: [
+              cards[0],
+              const SizedBox(height: 10),
+              cards[1],
+              const SizedBox(height: 10),
+              cards[2],
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: cards[0]),
+              const SizedBox(width: 10),
+              Expanded(child: cards[1]),
+              const SizedBox(width: 10),
+              Expanded(child: cards[2]),
+            ],
+          ),
+        );
+      },
     );
   }
 
   Widget _buildQuickActionCards(Vet vet) {
-    return Row(
-      children: [
-        Expanded(
-          child: _ActionCard(
-            icon: Icons.calendar_month_rounded,
-            title: 'Patient Queue',
-            subtitle: 'Calendar & schedule',
-            color: AppColors.primary,
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const VetAdminDashboard()),
-            ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow = constraints.maxWidth < 300;
+        final queueCard = _ActionCard(
+          icon: Icons.calendar_month_rounded,
+          title: 'Patient Queue',
+          subtitle: 'Calendar & schedule',
+          color: AppColors.primary,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const VetAdminDashboard()),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _ActionCard(
-            icon: Icons.more_time_rounded,
-            title: 'Manage Slots',
-            subtitle: 'Availability hours',
-            color: AppColors.terracotta,
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => ManageScheduleScreen(vet: vet)),
-            ),
+        );
+        final slotsCard = _ActionCard(
+          icon: Icons.more_time_rounded,
+          title: 'Manage Slots',
+          subtitle: 'Availability hours',
+          color: AppColors.terracotta,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => ManageScheduleScreen(vet: vet)),
           ),
-        ),
-      ],
+        );
+
+        if (isNarrow) {
+          return Column(
+            children: [
+              queueCard,
+              const SizedBox(height: 10),
+              slotsCard,
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: queueCard),
+              const SizedBox(width: 12),
+              Expanded(child: slotsCard),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -891,8 +934,8 @@ class _MetricCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final Color bgColor;
-  final String? trend;
-  final bool trendPositive;
+  final String? badge;
+  final bool badgePositive;
 
   const _MetricCard({
     required this.title,
@@ -900,14 +943,14 @@ class _MetricCard extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.bgColor,
-    this.trend,
-    this.trendPositive = true,
+    this.badge,
+    this.badgePositive = true,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
@@ -922,56 +965,67 @@ class _MetricCard extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(height: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  borderRadius: BorderRadius.circular(12),
+              Text(
+                count,
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                  letterSpacing: -0.5,
+                  height: 1.1,
                 ),
-                child: Icon(icon, color: color, size: 22),
               ),
-              const Spacer(),
-              if (trend != null)
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+              if (badge != null) ...[
+                const SizedBox(height: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(
-                    color: trendPositive
+                    color: badgePositive
                         ? AppColors.success.withValues(alpha: 0.1)
                         : AppColors.error.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
-                    trend!,
+                    badge!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
-                      color: trendPositive ? AppColors.success : AppColors.error,
+                      color: badgePositive ? AppColors.success : AppColors.error,
                     ),
                   ),
                 ),
+              ],
             ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            count,
-            style: TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.bold,
-              color: color,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
-            ),
           ),
         ],
       ),
@@ -1003,7 +1057,7 @@ class _ActionCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Container(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: AppColors.border),
@@ -1015,41 +1069,64 @@ class _ActionCard extends StatelessWidget {
               ),
             ],
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: color, size: 28),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Icon(icon, color: color, size: 24),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: AppColors.inputFill,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+              const SizedBox(height: 14),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
                       title,
+                      maxLines: 1,
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.bold,
                         color: AppColors.textPrimary,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              const Icon(Icons.arrow_forward_ios_rounded, size: 16, color: AppColors.textMuted),
             ],
           ),
         ),
@@ -1837,9 +1914,12 @@ class _AppointmentCardState extends State<_AppointmentCard>
                       children: [
                         const Icon(Icons.vaccines_rounded, size: 14, color: AppColors.terracotta),
                         const SizedBox(width: 6),
-                        Text(
-                          'Next Vaccine Due: ${widget.appointment.nextVaccineDue!}',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.terracotta),
+                        Expanded(
+                          child: Text(
+                            'Next Vaccine Due: ${widget.appointment.nextVaccineDue!}',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.terracotta),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                     ),
@@ -1850,33 +1930,67 @@ class _AppointmentCardState extends State<_AppointmentCard>
                     const SizedBox(height: 14),
                     const Divider(height: 1),
                     const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            side: const BorderSide(color: AppColors.border),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          icon: const Icon(Icons.info_outline_rounded, size: 16),
-                          label: const Text('Details'),
-                          onPressed: widget.onTap,
-                        ),
-                        const SizedBox(width: 8),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            elevation: 0,
-                          ),
-                          icon: const Icon(Icons.check_circle_rounded, size: 16),
-                          label: const Text('Complete Visit'),
-                          onPressed: widget.onComplete,
-                        ),
-                      ],
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isNarrow = constraints.maxWidth < 360;
+                        return isNarrow
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                      side: const BorderSide(color: AppColors.border),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                    icon: const Icon(Icons.info_outline_rounded, size: 16),
+                                    label: const Text('Details'),
+                                    onPressed: widget.onTap,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primary,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                      elevation: 0,
+                                    ),
+                                    icon: const Icon(Icons.check_circle_rounded, size: 16),
+                                    label: const Text('Complete Visit'),
+                                    onPressed: widget.onComplete,
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                      side: const BorderSide(color: AppColors.border),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                    icon: const Icon(Icons.info_outline_rounded, size: 16),
+                                    label: const Text('Details'),
+                                    onPressed: widget.onTap,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.primary,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                      elevation: 0,
+                                    ),
+                                    icon: const Icon(Icons.check_circle_rounded, size: 16),
+                                    label: const Text('Complete Visit'),
+                                    onPressed: widget.onComplete,
+                                  ),
+                                ],
+                              );
+                      },
                     ),
                   ],
                 ],

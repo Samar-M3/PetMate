@@ -171,26 +171,53 @@ class AuthNotifier extends Notifier<AuthState> with WidgetsBindingObserver {
     int retryCount = 0,
     bool isBackground = false,
   }) async {
-    if (!isBackground) {
+    // Hydrate cached user immediately on cold start so returning users skip
+    // waiting on server wakeups (e.g. Render cold start) before entering the app.
+    final storage = ref.read(storageServiceProvider);
+    var runningInBackground = isBackground;
+    if (!runningInBackground && state.user == null && retryCount == 0) {
+      final cachedJson = storage.getCachedUserJson(fbUser.uid);
+      if (cachedJson != null) {
+        try {
+          final cachedUser = UserModel.fromJson(cachedJson);
+          state = state.copyWith(
+            status: AuthStatus.authenticated,
+            isLoading: false,
+            firebaseUser: fbUser,
+            user: cachedUser,
+            errorMessage: null,
+          );
+          runningInBackground = true;
+        } catch (_) {}
+      }
+    }
+
+    if (!runningInBackground) {
       state = state.copyWith(isLoading: true, errorMessage: null);
     }
 
     try {
-      var status = await _repository.getOnboardingStatus();
-      UserModel? userDetails;
-      if (status.isInitialized) {
+      UserModel userDetails;
+      try {
         userDetails = await _repository.getMe();
-      } else {
+      } on ForbiddenException {
+        // User record not initialized in PostgreSQL yet
         userDetails = await _repository.initializeUser();
-        status = await _repository.getOnboardingStatus();
+      } on ApiException catch (e) {
+        if (e.statusCode == 404) {
+          userDetails = await _repository.initializeUser();
+        } else {
+          rethrow;
+        }
       }
+
+      unawaited(storage.saveCachedUserJson(fbUser.uid, userDetails.toJson()));
 
       state = state.copyWith(
         status: AuthStatus.authenticated,
         isLoading: false,
         firebaseUser: fbUser,
         user: userDetails,
-        onboardingStatus: status,
         errorMessage: null,
       );
 
@@ -235,7 +262,7 @@ class AuthNotifier extends Notifier<AuthState> with WidgetsBindingObserver {
           return _doSyncBackendProfile(
             fbUser,
             retryCount: retryCount + 1,
-            isBackground: isBackground,
+            isBackground: runningInBackground,
           );
         }
       }
@@ -336,27 +363,6 @@ class AuthNotifier extends Notifier<AuthState> with WidgetsBindingObserver {
 
       return state.onboardingStatus?.nextStep ?? 'PET_INFO';
     } on FirebaseAuthException catch (e) {
-      // If Firebase email/password fails, check if this is a veterinarian created by Admin
-      if (e.code == 'user-not-found' ||
-          e.code == 'wrong-password' ||
-          e.code == 'invalid-credential') {
-        try {
-          final vet = await ref
-              .read(careVetsProvider.notifier)
-              .vetLogin(email, password);
-          if (vet != null) {
-            ref.read(currentVetProvider.notifier).setVet(vet);
-            final currentFbUser = FirebaseAuth.instance.currentUser;
-            if (currentFbUser != null) {
-              await _syncBackendProfile(currentFbUser);
-            }
-            return 'COMPLETED';
-          }
-        } catch (_) {
-          // Vet login failed, continue to standard error message
-        }
-      }
-
       String msg = 'Authentication failed. Please check your credentials.';
       if (e.code == 'user-not-found' ||
           e.code == 'wrong-password' ||

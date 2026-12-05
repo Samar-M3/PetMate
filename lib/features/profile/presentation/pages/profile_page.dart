@@ -154,7 +154,15 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
               // 2. Scrollable Profile Content (8pt spacing rhythm)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  8,
+                  16,
+                  32 +
+                      (widget.embeddedInTab
+                          ? MediaQuery.paddingOf(context).bottom
+                          : 0),
+                ),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     // Profile Identity Card

@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:petmatee/features/care_events/screens/vet_management/vet_admin_dashboard.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../widgets/vet_first_login_password_dialog.dart';
 
 class VetShell extends ConsumerStatefulWidget {
-  const VetShell({super.key});
+  final Widget child;
+
+  const VetShell({super.key, required this.child});
 
   static Future<void> _handleLogout(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
@@ -138,8 +139,8 @@ class _VetShellState extends ConsumerState<VetShell> {
         ],
       ),
       body: mustChangePassword
-          ? const SizedBox.expand()
-          : const VetAdminDashboard(),
+          ? const Center(child: CircularProgressIndicator())
+          : widget.child,
     );
   }
 }

@@ -438,7 +438,11 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
             backgroundColor: AppColors.success,
           ),
         );
-        context.go('/seller');
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/seller');
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -480,7 +484,13 @@ class _SellerAddProductPageState extends ConsumerState<SellerAddProductPage> {
             Icons.arrow_back_rounded,
             color: AppColors.textPrimary,
           ),
-          onPressed: () => context.go('/seller'),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/seller');
+            }
+          },
         ),
         title: const Text(
           'Add New Product',

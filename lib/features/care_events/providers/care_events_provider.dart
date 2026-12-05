@@ -282,7 +282,10 @@ class CareVetsNotifier extends AsyncNotifier<List<Vet>> {
     }
   }
 
-  /// Vet login with email and password
+  /// @deprecated Veterinarians should use regular Firebase Auth login via AuthRepository
+  /// This method is kept for backward compatibility but will be removed.
+  /// The custom token flow creates duplicate users and causes profile mismatches.
+  @Deprecated('Use regular login via AuthRepository.loginWithEmail instead')
   Future<Vet?> vetLogin(String email, String password) async {
     try {
       final data = await CareApi.post('/veterinarians/login', {
@@ -295,12 +298,8 @@ class CareVetsNotifier extends AsyncNotifier<List<Vet>> {
       
       final vet = Vet.fromJson(map);
       
-      // Store the custom token and sign into Firebase Auth for authenticated vet requests
-      final customToken = data is Map ? (data['data']?['customToken'] ?? data['customToken']) as String? : null;
-      if (customToken != null) {
-        ref.read(vetAuthTokenProvider.notifier).setToken(customToken);
-        await FirebaseAuth.instance.signInWithCustomToken(customToken);
-      }
+      // DEPRECATED: Custom token flow removed. Backend no longer returns customToken.
+      // Veterinarians should use regular email/password login.
       
       return vet;
     } catch (e) {
@@ -379,14 +378,16 @@ class CareVetsNotifier extends AsyncNotifier<List<Vet>> {
 /// The clinic profile of the signed-in veterinarian (null if none is linked).
 ///
 /// Asks the backend for `GET /veterinarians/me`; if that route does not exist
-/// yet (404) it falls back to matching the signed-in email against the vet list.
+/// yet (404) or password setup is required (403), it falls back to matching
+/// the signed-in email against the vet list.
 final myVetProfileProvider = FutureProvider<Vet?>((ref) async {
   try {
     final data = await CareApi.get('/veterinarians/me');
     final map = CareApi.extractMap(data, ['veterinarian', 'vet']);
     return map == null ? null : Vet.fromJson(map);
   } on CareApiException catch (e) {
-    if (e.statusCode != 404) rethrow;
+    // Handle both 404 (not found) and 403 (password setup required)
+    if (e.statusCode != 404 && e.statusCode != 403) rethrow;
   }
 
   final email = FirebaseAuth.instance.currentUser?.email?.toLowerCase();

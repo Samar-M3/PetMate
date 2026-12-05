@@ -356,10 +356,14 @@ class _EditVetProfileScreenState extends ConsumerState<EditVetProfileScreen> {
                         ],
                       ),
                     ),
-                    Switch(
-                      value: _isAcceptingBookings,
-                      onChanged: (value) => setState(() => _isAcceptingBookings = value),
-                      activeThumbColor: AppColors.primary,
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Switch(
+                        value: _isAcceptingBookings,
+                        onChanged: (value) => setState(() => _isAcceptingBookings = value),
+                        activeThumbColor: AppColors.primary,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                     ),
                   ],
                 ),

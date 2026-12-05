@@ -21,10 +21,10 @@ const router = Router();
 
 // Public / User read
 router.get("/", getVeterinarians);
-router.get("/me", authenticateFirebase, requireInitializedUser, requirePasswordSetupComplete, getMyVetProfile);
+router.get("/me", authenticateFirebase, requireInitializedUser, requirePasswordSetupComplete, requireRole(Role.VETERINARIAN), getMyVetProfile);
 router.patch("/:id/slots", authenticateFirebase, requireInitializedUser, requirePasswordSetupComplete, requireRole(Role.VETERINARIAN), updateVetSlots);
 
-// Vet login (public)
+// Vet login (public) - DEPRECATED: Use regular login instead
 router.post("/login", vetLogin);
 
 // Admin-only management
