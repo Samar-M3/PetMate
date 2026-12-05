@@ -24,8 +24,13 @@ class AdminHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isCompact = MediaQuery.sizeOf(context).width < 480;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      padding: EdgeInsets.symmetric(
+        horizontal: showMenuButton ? 12 : 24,
+        vertical: showMenuButton ? 12 : 16,
+      ),
       decoration: const BoxDecoration(
         color: AdminColors.surface,
         border: Border(
@@ -44,7 +49,7 @@ class AdminHeader extends StatelessWidget {
               tooltip: 'Open navigation',
               onPressed: onOpenDrawer,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
           ],
 
           // Title & Breadcrumb Area
@@ -53,23 +58,23 @@ class AdminHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    Text(
-                      breadcrumb,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AdminColors.textMuted,
-                      ),
-                    ),
-                  ],
+                Text(
+                  breadcrumb,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AdminColors.textMuted,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 20,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: isCompact ? 17 : 20,
                     fontWeight: FontWeight.w700,
                     color: AdminColors.textPrimary,
                     letterSpacing: -0.4,
@@ -79,6 +84,8 @@ class AdminHeader extends StatelessWidget {
                   const SizedBox(height: 1),
                   Text(
                     subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 12.5,
                       color: AdminColors.textSecondary,
@@ -91,10 +98,14 @@ class AdminHeader extends StatelessWidget {
 
           // Actions on the Right
           ...?actions,
+          const SizedBox(width: 8),
 
           // Live System Badge
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 8 : 10,
+              vertical: 5,
+            ),
             decoration: BoxDecoration(
               color: AdminColors.successLight,
               borderRadius: BorderRadius.circular(16),
@@ -103,23 +114,25 @@ class AdminHeader extends StatelessWidget {
                 width: 0.8,
               ),
             ),
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.circle, size: 7, color: AdminColors.success),
-                SizedBox(width: 5),
-                Text(
-                  'Connected',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AdminColors.success,
+                const Icon(Icons.circle, size: 7, color: AdminColors.success),
+                if (!isCompact) ...[
+                  const SizedBox(width: 5),
+                  const Text(
+                    'Connected',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AdminColors.success,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 4),
 
           // Refresh Button
           IconButton(
