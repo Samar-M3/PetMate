@@ -101,72 +101,70 @@ class _AdminVetsTabState extends ConsumerState<AdminVetsTab> {
                 bottom: BorderSide(color: AdminColors.border, width: 1.0),
               ),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 40,
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (val) {
-                        setState(() => _searchQuery = val.trim().toLowerCase());
-                      },
-                      style: const TextStyle(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final searchField = SizedBox(
+                  height: 40,
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (val) {
+                      setState(() => _searchQuery = val.trim().toLowerCase());
+                    },
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AdminColors.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText:
+                          'Search by doctor name, clinic, or specialty...',
+                      hintStyle: const TextStyle(
                         fontSize: 13,
-                        color: AdminColors.textPrimary,
+                        color: AdminColors.textMuted,
                       ),
-                      decoration: InputDecoration(
-                        hintText:
-                            'Search by doctor name, clinic, or specialty...',
-                        hintStyle: const TextStyle(
-                          fontSize: 13,
-                          color: AdminColors.textMuted,
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: AdminColors.textMuted,
+                      ),
+                      suffixIcon: _searchQuery.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear_rounded, size: 16),
+                              color: AdminColors.textMuted,
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: AdminColors.background,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 0,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: const BorderSide(
+                          color: AdminColors.border,
                         ),
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          size: 18,
-                          color: AdminColors.textMuted,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: const BorderSide(
+                          color: AdminColors.border,
                         ),
-                        suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear_rounded, size: 16),
-                                color: AdminColors.textMuted,
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _searchQuery = '');
-                                },
-                              )
-                            : null,
-                        filled: true,
-                        fillColor: AdminColors.background,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 0,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(
-                            color: AdminColors.border,
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(
-                            color: AdminColors.border,
-                          ),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: const BorderSide(
-                            color: AdminColors.primary,
-                          ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: const BorderSide(
+                          color: AdminColors.primary,
                         ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 14),
-                ElevatedButton.icon(
+                );
+
+                final addButton = ElevatedButton.icon(
                   onPressed: _addVet,
                   icon: const Icon(Icons.add_rounded, size: 16),
                   label: const Text('Add Veterinarian'),
@@ -186,8 +184,27 @@ class _AdminVetsTabState extends ConsumerState<AdminVetsTab> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-              ],
+                );
+
+                if (constraints.maxWidth < 520) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      searchField,
+                      const SizedBox(height: 10),
+                      addButton,
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    Expanded(child: searchField),
+                    const SizedBox(width: 14),
+                    addButton,
+                  ],
+                );
+              },
             ),
           ),
 
@@ -553,6 +570,8 @@ class _AdminVetsTabState extends ConsumerState<AdminVetsTab> {
                       children: [
                         Text(
                           vet.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w600,
@@ -562,6 +581,8 @@ class _AdminVetsTabState extends ConsumerState<AdminVetsTab> {
                         const SizedBox(height: 2),
                         Text(
                           '${vet.clinicName} • ${vet.specialty}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12,
                             color: AdminColors.textSecondary,
@@ -570,6 +591,7 @@ class _AdminVetsTabState extends ConsumerState<AdminVetsTab> {
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   _buildStatusPill(vet.isAcceptingBookings),
                 ],
               ),
@@ -799,12 +821,16 @@ class _VetFormDialogState extends State<_VetFormDialog> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      _isEdit ? 'Edit Veterinarian' : 'Add Veterinarian',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: AdminColors.textPrimary,
+                    Expanded(
+                      child: Text(
+                        _isEdit ? 'Edit Veterinarian' : 'Add Veterinarian',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.textPrimary,
+                        ),
                       ),
                     ),
                     IconButton(
