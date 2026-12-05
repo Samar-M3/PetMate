@@ -78,12 +78,16 @@ class _AdminEventsTabState extends ConsumerState<AdminEventsTab> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          isEditing ? 'Edit Community Event' : 'Create Community Event',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AdminColors.textPrimary,
+                        Expanded(
+                          child: Text(
+                            isEditing ? 'Edit Community Event' : 'Create Community Event',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: AdminColors.textPrimary,
+                            ),
                           ),
                         ),
                         IconButton(
@@ -384,76 +388,75 @@ class _AdminEventsTabState extends ConsumerState<AdminEventsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: TextField(
-                          controller: _searchController,
-                          onChanged: (val) {
-                            setState(
-                              () => _searchQuery = val.trim().toLowerCase(),
-                            );
-                          },
-                          style: const TextStyle(
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final searchField = SizedBox(
+                      height: 40,
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (val) {
+                          setState(
+                            () => _searchQuery = val.trim().toLowerCase(),
+                          );
+                        },
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AdminColors.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText:
+                              'Search community events by title or location...',
+                          hintStyle: const TextStyle(
                             fontSize: 13,
-                            color: AdminColors.textPrimary,
+                            color: AdminColors.textMuted,
                           ),
-                          decoration: InputDecoration(
-                            hintText: 'Search community events by title or location...',
-                            hintStyle: const TextStyle(
-                              fontSize: 13,
-                              color: AdminColors.textMuted,
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                            color: AdminColors.textMuted,
+                          ),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(
+                                    Icons.clear_rounded,
+                                    size: 16,
+                                  ),
+                                  color: AdminColors.textMuted,
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                )
+                              : null,
+                          filled: true,
+                          fillColor: AdminColors.background,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 0,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(
+                              color: AdminColors.border,
                             ),
-                            prefixIcon: const Icon(
-                              Icons.search_rounded,
-                              size: 18,
-                              color: AdminColors.textMuted,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(
+                              color: AdminColors.border,
                             ),
-                            suffixIcon: _searchQuery.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(
-                                      Icons.clear_rounded,
-                                      size: 16,
-                                    ),
-                                    color: AdminColors.textMuted,
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      setState(() => _searchQuery = '');
-                                    },
-                                  )
-                                : null,
-                            filled: true,
-                            fillColor: AdminColors.background,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 0,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              borderSide: const BorderSide(
-                                color: AdminColors.border,
-                              ),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              borderSide: const BorderSide(
-                                color: AdminColors.border,
-                              ),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              borderSide: const BorderSide(
-                                color: AdminColors.primary,
-                              ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(
+                              color: AdminColors.primary,
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 14),
-                    ElevatedButton.icon(
+                    );
+
+                    final createButton = ElevatedButton.icon(
                       onPressed: _showAddEventDialog,
                       icon: const Icon(Icons.add_rounded, size: 16),
                       label: const Text('Create Event'),
@@ -473,8 +476,27 @@ class _AdminEventsTabState extends ConsumerState<AdminEventsTab> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ),
-                  ],
+                    );
+
+                    if (constraints.maxWidth < 520) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          searchField,
+                          const SizedBox(height: 10),
+                          createButton,
+                        ],
+                      );
+                    }
+
+                    return Row(
+                      children: [
+                        Expanded(child: searchField),
+                        const SizedBox(width: 14),
+                        createButton,
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 // Categories
@@ -684,27 +706,32 @@ class _AdminEventsTabState extends ConsumerState<AdminEventsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AdminColors.background,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: AdminColors.border),
-                      ),
-                      child: Text(
-                        ev.category.toUpperCase(),
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: AdminColors.textSecondary,
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AdminColors.background,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: AdminColors.border),
+                        ),
+                        child: Text(
+                          ev.category.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: AdminColors.textSecondary,
+                          ),
                         ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -715,6 +742,7 @@ class _AdminEventsTabState extends ConsumerState<AdminEventsTab> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
                             Icons.people_alt_outlined,
@@ -745,37 +773,54 @@ class _AdminEventsTabState extends ConsumerState<AdminEventsTab> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Row(
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Icon(
-                      Icons.access_time_rounded,
-                      size: 14,
-                      color: AdminColors.textMuted,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      ev.time,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AdminColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Icon(
-                      Icons.location_on_outlined,
-                      size: 14,
-                      color: AdminColors.textMuted,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        ev.location,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AdminColors.textSecondary,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.access_time_rounded,
+                          size: 14,
+                          color: AdminColors.textMuted,
                         ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            ev.time,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AdminColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.location_on_outlined,
+                          size: 14,
+                          color: AdminColors.textMuted,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            ev.location,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AdminColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

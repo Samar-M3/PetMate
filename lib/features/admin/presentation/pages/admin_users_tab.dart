@@ -848,6 +848,8 @@ class _AdminUsersTabState extends ConsumerState<AdminUsersTab> {
                         const SizedBox(height: 2),
                         Text(
                           user.email ?? user.phoneNumber ?? 'No contact',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 12,
                             color: AdminColors.textSecondary,
@@ -866,10 +868,14 @@ class _AdminUsersTabState extends ConsumerState<AdminUsersTab> {
                 color: AdminColors.borderLight,
               ),
               const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       _buildRoleBadge(user.role),
                       const SizedBox(width: 8),
@@ -883,6 +889,7 @@ class _AdminUsersTabState extends ConsumerState<AdminUsersTab> {
                     ],
                   ),
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       OutlinedButton(
                         onPressed: () => _promptRoleChange(user, currentUserId),

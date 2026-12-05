@@ -67,15 +67,15 @@ class AdminDashboardTab extends ConsumerWidget {
                           crossAxisCount = 3;
                         }
 
-                        return GridView.count(
-                          crossAxisCount: crossAxisCount,
+                        return GridView(
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: crossAxisCount,
+                            crossAxisSpacing: 14,
+                            mainAxisSpacing: 14,
+                            mainAxisExtent: 126,
+                          ),
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
-                          crossAxisSpacing: 14,
-                          mainAxisSpacing: 14,
-                          childAspectRatio: constraints.maxWidth < 640
-                              ? 1.35
-                              : 1.5,
                           children: [
                             StatCard(
                               title: 'Total Users',
@@ -298,26 +298,28 @@ const SizedBox(height: 32),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'User Base Breakdown',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AdminColors.textPrimary,
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'User Base Breakdown',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AdminColors.textPrimary,
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Distribution of registered user roles',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AdminColors.textSecondary,
+                    SizedBox(height: 2),
+                    Text(
+                      'Distribution of registered user roles',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AdminColors.textSecondary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               TextButton(
                 onPressed: onNavigateToUsers,
@@ -480,26 +482,28 @@ Widget _buildRolePill(
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Recent Registrations',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AdminColors.textPrimary,
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Recent Registrations',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AdminColors.textPrimary,
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Latest accounts created on PetMate',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AdminColors.textSecondary,
+                    SizedBox(height: 2),
+                    Text(
+                      'Latest accounts created on PetMate',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AdminColors.textSecondary,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               TextButton(
                 onPressed: onNavigateToUsers,
@@ -642,38 +646,45 @@ Widget _buildRolePill(
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: pendingCount > 0
-                          ? AdminColors.warningLight
-                          : AdminColors.successLight,
-                      borderRadius: BorderRadius.circular(8),
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: pendingCount > 0
+                            ? AdminColors.warningLight
+                            : AdminColors.successLight,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        pendingCount > 0
+                            ? Icons.assignment_late_outlined
+                            : Icons.check_circle_outline_rounded,
+                        size: 18,
+                        color: pendingCount > 0
+                            ? AdminColors.warning
+                            : AdminColors.success,
+                      ),
                     ),
-                    child: Icon(
-                      pendingCount > 0
-                          ? Icons.assignment_late_outlined
-                          : Icons.check_circle_outline_rounded,
-                      size: 18,
-                      color: pendingCount > 0
-                          ? AdminColors.warning
-                          : AdminColors.success,
+                    const SizedBox(width: 10),
+                    const Flexible(
+                      child: Text(
+                        'Pending Verifications',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AdminColors.textPrimary,
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'Pending Verifications',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AdminColors.textPrimary,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              if (pendingCount > 0)
+              if (pendingCount > 0) ...[
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -692,6 +703,7 @@ Widget _buildRolePill(
                     ),
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 14),
@@ -882,13 +894,18 @@ Widget _buildRolePill(
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12.5,
-            color: AdminColors.textSecondary,
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: AdminColors.textSecondary,
+            ),
           ),
         ),
+        const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(

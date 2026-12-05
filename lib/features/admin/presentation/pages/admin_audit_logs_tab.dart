@@ -423,7 +423,8 @@ class _AdminAuditLogsTabState extends ConsumerState<AdminAuditLogsTab> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _buildActionBadge(log.action),
+                  Flexible(child: _buildActionBadge(log.action)),
+                  const SizedBox(width: 8),
                   Text(
                     _formatDateTime(log.createdAt),
                     style: const TextStyle(
@@ -507,6 +508,8 @@ class _AdminAuditLogsTabState extends ConsumerState<AdminAuditLogsTab> {
       ),
       child: Text(
         action.replaceAll('_', ' '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w700,
