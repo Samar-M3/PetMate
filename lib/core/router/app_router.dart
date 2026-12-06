@@ -17,7 +17,6 @@ import '../../features/home/presentation/pages/requests_page.dart';
 import '../../features/onboarding/presentation/pages/onboarding_flow_page.dart';
 import '../../features/onboarding/presentation/pages/owner_info_page.dart';
 import '../../features/registration/presentation/pages/pet_owner_registration_flow_page.dart';
-import '../../features/registration/presentation/pages/role_selection_page.dart';
 import '../../features/pets/presentation/pages/my_pets_page.dart';
 import '../../features/pets/presentation/pages/pet_details_page.dart';
 import '../../features/seller/presentation/pages/seller_add_product_page.dart';
@@ -41,11 +40,12 @@ import '../../features/chat/presentation/pages/message_request_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
 import '../../features/nearby/screens/nearby_screen.dart';
 import '../../features/profile/presentation/pages/notification_settings_page.dart';
-import '../../features/care_events/screens/vet_login_screen.dart';
+// VetLoginScreen removed - veterinarians use regular login
 import '../../features/care_events/screens/vet_home_screen.dart';
 import '../../features/care_events/screens/appointments/my_appointments_screen.dart';
 import '../../features/meetups/presentation/pages/meetups_page.dart';
 import '../../features/meetups/presentation/pages/meetup_details_page.dart';
+import '../../features/vet/presentation/pages/vet_shell.dart';
 
 class RouterNotifier extends ChangeNotifier {
   final Ref _ref;
@@ -63,7 +63,6 @@ class RouterNotifier extends ChangeNotifier {
 
     final isAuthPage =
         location == '/login' ||
-        location == '/register' ||
         location == '/register/pet-owner' ||
         location == '/seller/register' ||
         location == '/vet-login' ||
@@ -77,7 +76,7 @@ class RouterNotifier extends ChangeNotifier {
         location == '/shop/products' ||
         location.startsWith('/shop/product/');
     // Vet portal pages (login is public, home is protected by screen)
-    final isVetPortalPage = location == '/vet-login' || location == '/vet-home';
+    final isVetPortalPage = location.startsWith('/vet');
 
     // 1. Initial unknown state -> show splash screen, do not redirect to /login
     if (authState.isUnknown) {
@@ -213,10 +212,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const PasswordResetSuccessPage(),
       ),
       GoRoute(
-        path: '/register',
-        builder: (context, state) => const RoleSelectionPage(),
-      ),
-      GoRoute(
         path: '/register/pet-owner',
         builder: (context, state) => const PetOwnerRegistrationFlowPage(),
       ),
@@ -234,11 +229,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const OwnerInfoPage(),
       ),
       GoRoute(path: '/admin', builder: (context, state) => const AdminShell()),
-      GoRoute(path: '/vet', builder: (context, state) => const VetHomeScreen()),
-      GoRoute(path: '/vet-login', builder: (context, state) => const VetLoginScreen()),
-      GoRoute(
-        path: '/vet-home',
-        builder: (context, state) => const VetHomeScreen(),
+      ShellRoute(
+        builder: (context, state, child) => VetShell(child: child),
+        routes: [
+          GoRoute(path: '/vet', builder: (context, state) => const VetHomeScreen()),
+        ],
       ),
       GoRoute(
         path: '/seller/register',

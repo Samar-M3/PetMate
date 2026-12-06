@@ -334,7 +334,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                       ),
                       GestureDetector(
-                        onTap: () => context.push('/register'),
+                        onTap: () => context.push('/register/pet-owner'),
                         child: const Text(
                           'Create one',
                           style: TextStyle(
