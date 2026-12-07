@@ -673,59 +673,19 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Visual focus: Pet photo
-              Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(15),
-                    ),
-                    child: SizedBox(
-                      height: 132,
-                      width: double.infinity,
-                      child: AppNetworkImage(
-                        imageUrl: pet.effectiveImageUrl,
-                        fit: BoxFit.cover,
-                        fallbackIcon: Icons.pets_rounded,
-                      ),
-                    ),
+              ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(15),
+                ),
+                child: SizedBox(
+                  height: 132,
+                  width: double.infinity,
+                  child: AppNetworkImage(
+                    imageUrl: pet.effectiveImageUrl,
+                    fit: BoxFit.cover,
+                    fallbackIcon: Icons.pets_rounded,
                   ),
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _cardWhite.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: pet.isActive ? _activeGreen : _mutedText,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            pet.isActive ? 'Active' : 'Inactive',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: pet.isActive ? _charcoalText : _mutedText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
 
               // Pet Details
