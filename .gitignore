@@ -56,3 +56,8 @@ supabase/.temp/
 # Node.js
 node_modules/
 npm-debug.log*
+
+
+AGENTS.md
+PROJECT_CONTEXT.md
+docs/petmate-matching/

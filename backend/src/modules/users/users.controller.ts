@@ -244,13 +244,29 @@ export const getStatus = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    console.log(`[UsersController] 🔍 Handling GET /users/onboarding-status for UID: ${req.firebaseUid}`);
-    if (!req.firebaseUid) {
-      return next(new AppError("Missing Firebase UID in request context", 401));
+    // With optional authentication, firebaseUid may be undefined if no valid token provided
+    const firebaseUid = req.firebaseUid;
+    console.log(`[UsersController] 🔍 Handling GET /users/onboarding-status for UID: ${firebaseUid ?? 'anonymous'}`);
+
+    if (!firebaseUid) {
+      // No authenticated user - return default "not initialized" status
+      sendSuccess(res, {
+        statusCode: 200,
+        message: "Onboarding status retrieved (anonymous)",
+        data: {
+          isInitialized: false,
+          onboardingCompleted: false,
+          hasPets: false,
+          hasProfile: false,
+          nextStep: "INITIALIZE",
+          onboardingStep: 1,
+        },
+      });
+      return;
     }
 
-    const status = await getOnboardingStatus(req.firebaseUid);
-    console.log(`[UsersController] ✅ Status for UID ${req.firebaseUid}: nextStep=${status.nextStep}, completed=${status.onboardingCompleted}`);
+    const status = await getOnboardingStatus(firebaseUid);
+    console.log(`[UsersController] ✅ Status for UID ${firebaseUid}: nextStep=${status.nextStep}, completed=${status.onboardingCompleted}`);
 
     sendSuccess(res, {
       statusCode: 200,

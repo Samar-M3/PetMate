@@ -363,27 +363,6 @@ class AuthNotifier extends Notifier<AuthState> with WidgetsBindingObserver {
 
       return state.onboardingStatus?.nextStep ?? 'PET_INFO';
     } on FirebaseAuthException catch (e) {
-      // If Firebase email/password fails, check if this is a veterinarian created by Admin
-      if (e.code == 'user-not-found' ||
-          e.code == 'wrong-password' ||
-          e.code == 'invalid-credential') {
-        try {
-          final vet = await ref
-              .read(careVetsProvider.notifier)
-              .vetLogin(email, password);
-          if (vet != null) {
-            ref.read(currentVetProvider.notifier).setVet(vet);
-            final currentFbUser = FirebaseAuth.instance.currentUser;
-            if (currentFbUser != null) {
-              await _syncBackendProfile(currentFbUser);
-            }
-            return 'COMPLETED';
-          }
-        } catch (_) {
-          // Vet login failed, continue to standard error message
-        }
-      }
-
       String msg = 'Authentication failed. Please check your credentials.';
       if (e.code == 'user-not-found' ||
           e.code == 'wrong-password' ||

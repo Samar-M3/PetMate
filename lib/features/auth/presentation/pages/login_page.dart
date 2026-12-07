@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/widgets/google_logo_icon.dart';
 import '../../../../core/widgets/double_back_exit_wrapper.dart';
 import '../../../../core/widgets/validated_form.dart';
 import '../../domain/entities/user_role.dart';
@@ -316,13 +317,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       foregroundColor: AppColors.textPrimary,
                     ),
                     onPressed: authState.isLoading ? null : _submitGoogleLogin,
-                    icon: Image.network(
-                      'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg',
-                      width: 18,
-                      height: 18,
-                      errorBuilder: (_, _, _) =>
-                          const Icon(Icons.g_mobiledata, size: 22),
-                    ),
+                    icon: const GoogleLogoIcon(size: 18),
                     label: const Text('Continue with Google'),
                   ),
                   const SizedBox(height: 24),
@@ -339,7 +334,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                       ),
                       GestureDetector(
-                        onTap: () => context.push('/register'),
+                        onTap: () => context.push('/register/pet-owner'),
                         child: const Text(
                           'Create one',
                           style: TextStyle(

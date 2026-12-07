@@ -114,50 +114,52 @@ class _AdminApplicationsTabState extends ConsumerState<AdminApplicationsTab> {
             color: AdminColors.textPrimary,
           ),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Are you sure you want to reject this ${app.type.toLowerCase()} application? You can provide a reason for the applicant.',
-              style: const TextStyle(
-                fontSize: 13.5,
-                color: AdminColors.textSecondary,
-                height: 1.4,
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Are you sure you want to reject this ${app.type.toLowerCase()} application? You can provide a reason for the applicant.',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: AdminColors.textSecondary,
+                  height: 1.4,
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: notesController,
-              maxLines: 3,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AdminColors.textPrimary,
-              ),
-              decoration: InputDecoration(
-                hintText: 'Reason for rejection (optional)...',
-                hintStyle: const TextStyle(
+              const SizedBox(height: 14),
+              TextField(
+                controller: notesController,
+                maxLines: 3,
+                style: const TextStyle(
                   fontSize: 13,
-                  color: AdminColors.textMuted,
+                  color: AdminColors.textPrimary,
                 ),
-                filled: true,
-                fillColor: AdminColors.background,
-                contentPadding: const EdgeInsets.all(12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: AdminColors.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: AdminColors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: AdminColors.primary),
+                decoration: InputDecoration(
+                  hintText: 'Reason for rejection (optional)...',
+                  hintStyle: const TextStyle(
+                    fontSize: 13,
+                    color: AdminColors.textMuted,
+                  ),
+                  filled: true,
+                  fillColor: AdminColors.background,
+                  contentPadding: const EdgeInsets.all(12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AdminColors.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AdminColors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: AdminColors.primary),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -325,8 +327,10 @@ class _AdminApplicationsTabState extends ConsumerState<AdminApplicationsTab> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Status Selector Tabs
-          Row(
-            children: _statusOptions.map((status) {
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _statusOptions.map((status) {
               final isSelected = state.statusFilter == status;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -380,7 +384,8 @@ class _AdminApplicationsTabState extends ConsumerState<AdminApplicationsTab> {
                   ),
                 ),
               );
-            }).toList(),
+              }).toList(),
+            ),
           ),
           const SizedBox(height: 10),
           // Role Type Filter (All / Seller / Vet)
@@ -559,94 +564,119 @@ class _AdminApplicationsTabState extends ConsumerState<AdminApplicationsTab> {
           // Top Row: Applicant Profile + Role & Status
           Padding(
             padding: const EdgeInsets.all(18),
-            child: Row(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 10,
               children: [
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: roleBg,
-                  backgroundImage:
-                      app.userImageUrl != null && app.userImageUrl!.isNotEmpty
-                      ? NetworkImage(app.userImageUrl!)
-                      : null,
-                  child: (app.userImageUrl == null || app.userImageUrl!.isEmpty)
-                      ? Text(
-                          (app.userFullName ?? app.userEmail ?? 'U')
-                              .substring(0, 1)
-                              .toUpperCase(),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: roleColor,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: roleBg,
+                      backgroundImage:
+                          app.userImageUrl != null &&
+                              app.userImageUrl!.isNotEmpty
+                          ? NetworkImage(app.userImageUrl!)
+                          : null,
+                      child:
+                          (app.userImageUrl == null ||
+                              app.userImageUrl!.isEmpty)
+                          ? Text(
+                              (app.userFullName ?? app.userEmail ?? 'U')
+                                  .substring(0, 1)
+                                  .toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: roleColor,
+                              ),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 14),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            app.userFullName ?? 'Applicant',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: AdminColors.textPrimary,
+                            ),
                           ),
-                        )
-                      : null,
+                          const SizedBox(height: 2),
+                          Text(
+                            app.userEmail ?? 'No email',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: AdminColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        app.userFullName ?? 'Applicant',
-                        style: const TextStyle(
-                          fontSize: 15,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Role Badge
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: roleBg,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: roleColor.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Text(
+                        isSeller ? 'Seller' : 'Veterinarian',
+                        style: TextStyle(
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: AdminColors.textPrimary,
+                          color: roleColor,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        app.userEmail ?? 'No email',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AdminColors.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    // Status Badge
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _getStatusBgColor(app.status),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: _getStatusColor(
+                            app.status,
+                          ).withValues(alpha: 0.3),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                // Role Badge
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: roleBg,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: roleColor.withValues(alpha: 0.3)),
-                  ),
-                  child: Text(
-                    isSeller ? 'Seller' : 'Veterinarian',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: roleColor,
+                      child: Text(
+                        app.status,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _getStatusColor(app.status),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // Status Badge
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _getStatusBgColor(app.status),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: _getStatusColor(app.status).withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Text(
-                    app.status,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: _getStatusColor(app.status),
-                    ),
-                  ),
+                  ],
                 ),
               ],
             ),
@@ -743,11 +773,15 @@ class _AdminApplicationsTabState extends ConsumerState<AdminApplicationsTab> {
                         ),
                       ),
                       if (app.licenseNumber != null)
-                        Text(
-                          'Lic: ${app.licenseNumber}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AdminColors.textMuted,
+                        Flexible(
+                          child: Text(
+                            'Lic: ${app.licenseNumber}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AdminColors.textMuted,
+                            ),
                           ),
                         ),
                     ],

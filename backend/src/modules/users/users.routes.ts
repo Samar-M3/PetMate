@@ -12,6 +12,7 @@ import {
 } from "./users.controller.ts";
 import {
   authenticateFirebase,
+  authenticateOptionalFirebase,
   requireInitializedUser,
   requirePasswordSetupComplete,
 } from "../../middleware/auth.middleware.ts";
@@ -19,14 +20,14 @@ import { handleSingleImageUpload } from "../../middleware/upload.middleware.ts";
 
 const router = Router();
 
-// Protected with Firebase authentication
+// 1. Check onboarding status (optional authentication - works with or without token)
+router.get("/onboarding-status", authenticateOptionalFirebase, getStatus);
+
+// Protected with Firebase authentication (applies to all routes below)
 router.use(authenticateFirebase);
 
-// 1. Initialize user record
+// 2. Initialize user record
 router.post("/initialize", requirePasswordSetupComplete, initializeUser);
-
-// 2. Check onboarding status
-router.get("/onboarding-status", getStatus);
 router.post("/me/initial-password", requireInitializedUser, changeInitialVeterinarianPassword);
 
 // 3. User details and profile updates (requires initialized user)

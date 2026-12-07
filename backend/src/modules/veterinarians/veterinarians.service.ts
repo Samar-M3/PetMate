@@ -13,10 +13,26 @@ export const listVeterinarians = async () => {
 
 export const findVetByUser = async (userId?: string) => {
   if (userId) {
+    // First try: find veterinarian linked to this user via userId relation
     const vet = await prisma.veterinarian.findUnique({ where: { userId } });
     if (vet) return vet;
-    // Keep profiles created before veterinarian/user linking working.
-    return prisma.veterinarian.findFirst({ where: { id: userId } });
+
+    // Second try: legacy fallback - find veterinarian where id matches userId
+    // This handles cases where ensureVetUser created a user with id = veterinarian.id
+    const vetById = await prisma.veterinarian.findFirst({ where: { id: userId } });
+    if (vetById) return vetById;
+
+    // Third try: find user and check their veterinarian relation
+    // This handles cases where the userId is a Firebase UID or the user has a veterinarian relation
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [{ id: userId }, { firebaseUid: userId }],
+      },
+      include: { veterinarian: true },
+    });
+    if (user?.veterinarian) return user.veterinarian;
+
+    return null;
   }
   return null;
 };
@@ -31,6 +47,16 @@ export const findVetByEmail = async (email: string) => {
   return prisma.veterinarian.findFirst({ where: { email } });
 };
 
+/**
+ * @deprecated This function creates duplicate User records when veterinarians log in via custom token.
+ * The custom token flow (vetLogin) is deprecated. Veterinarians should use regular Firebase Auth login.
+ * This function is kept for backward compatibility but should not be used for new logins.
+ * 
+ * Issues caused by this function:
+ * 1. Creates a second User record with id = veterinarian.id (duplicate of original user)
+ * 2. Causes profile mismatch when fetching veterinarian data via /veterinarians/me
+ * 3. Breaks role validation because the new user may not have proper role setup
+ */
 export const ensureVetUser = async (vet: { id: string; email: string | null; name: string }) => {
   return prisma.user.upsert({
     where: { firebaseUid: vet.id },

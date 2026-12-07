@@ -2,7 +2,12 @@ class AppConfig {
   static const String appName = 'PetMate';
   static const String appVersion = '1.0.0';
 
-  /// Hosted Render backend URL
+  // Laptop local LAN IP for physical device testing over Wi-Fi
+  // Use '10.0.2.2' for Android emulator (maps to host's localhost)
+  // Use your actual LAN IP (e.g., '10.10.9.90') for physical device over Wi-Fi
+  static const String defaultLanIp = '10.0.2.2';
+
+  // Hosted Render backend URL (production)
   static const String defaultBaseUrl = 'https://petmate-58qo.onrender.com/api';
 
   static const int backendPort = 5000;

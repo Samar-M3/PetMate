@@ -76,6 +76,11 @@ export const addVeterinarian = async (
   }
 };
 
+/**
+ * @deprecated Veterinarians should use the regular login endpoint (/api/v1/auth/login)
+ * This endpoint is kept for backward compatibility but will be removed.
+ * The custom token flow creates duplicate User records and causes profile mismatches.
+ */
 export const vetLogin = async (
   req: Request,
   res: Response,
@@ -97,18 +102,13 @@ export const vetLogin = async (
       return next(new AppError("Invalid email or password", 401));
     }
 
-    // Ensure a corresponding User record exists for Firebase auth middleware
-    await ensureVetUser(veterinarian);
-
-    // Create a custom token for the veterinarian
-    const customToken = await firebaseAuth.createCustomToken(veterinarian.id, {
-      role: "VETERINARIAN",
-      vetId: veterinarian.id,
-    });
-
+    // DEPRECATED: Custom token flow creates duplicate users.
+    // Veterinarians should use regular Firebase Auth email/password login.
+    // This endpoint now returns the veterinarian data without a custom token.
+    // The frontend should use the regular login flow instead.
     sendSuccess(res, {
       statusCode: 200,
-      message: "Login successful",
+      message: "Login successful. Please use the regular login page.",
       data: {
         veterinarian: {
           id: veterinarian.id,
@@ -122,7 +122,8 @@ export const vetLogin = async (
           isAcceptingBookings: veterinarian.isAcceptingBookings,
           availableSlots: veterinarian.availableSlots,
         },
-        customToken,
+        deprecated: true,
+        message: "Custom token login is deprecated. Use /api/v1/auth/login with email/password.",
       },
     });
   } catch (error) {
