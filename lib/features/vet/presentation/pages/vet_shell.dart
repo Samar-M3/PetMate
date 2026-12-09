@@ -48,30 +48,6 @@ class VetShell extends ConsumerStatefulWidget {
 }
 
 class _VetShellState extends ConsumerState<VetShell> {
-  bool _passwordDialogShown = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showPasswordSetup());
-  }
-
-  Future<void> _showPasswordSetup() async {
-    if (!mounted || _passwordDialogShown) return;
-    if (ref.read(authStateProvider).user?.mustChangePassword != true) return;
-
-    _passwordDialogShown = true;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => VetFirstLoginPasswordDialog(
-        onSubmit: ref
-            .read(authStateProvider.notifier)
-            .completeInitialVeterinarianPassword,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final mustChangePassword =
@@ -83,11 +59,16 @@ class _VetShellState extends ConsumerState<VetShell> {
         elevation: 0,
         scrolledUnderElevation: 1,
         surfaceTintColor: Colors.white,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.textPrimary),
-          tooltip: 'Back',
-          onPressed: () => context.pop(),
-        ),
+        leading: context.canPop()
+            ? IconButton(
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: AppColors.textPrimary,
+                ),
+                tooltip: 'Back',
+                onPressed: () => context.pop(),
+              )
+            : null,
         title: Row(
           children: [
             Container(
@@ -114,13 +95,17 @@ class _VetShellState extends ConsumerState<VetShell> {
               ),
             ),
             const SizedBox(width: 12),
-            const Text(
-              'Veterinarian Portal',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-                letterSpacing: -0.2,
+            const Expanded(
+              child: Text(
+                'Veterinarian Portal',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary,
+                  letterSpacing: -0.2,
+                ),
               ),
             ),
           ],
@@ -139,7 +124,11 @@ class _VetShellState extends ConsumerState<VetShell> {
         ],
       ),
       body: mustChangePassword
-          ? const Center(child: CircularProgressIndicator())
+          ? VetFirstLoginPasswordCard(
+              onSubmit: ref
+                  .read(authStateProvider.notifier)
+                  .completeInitialVeterinarianPassword,
+            )
           : widget.child,
     );
   }
