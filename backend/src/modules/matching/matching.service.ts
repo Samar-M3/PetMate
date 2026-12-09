@@ -666,7 +666,7 @@ export const recordSwipe = async ({
       swiperPetName: swiperPet.name,
       swiperPetId: swiperPet.id,
     };
-  });
+  }, { timeout: 15000 });
 
   // Ensure Firestore conversation if a match was formed
   if (result.matched && result.matchId) {
@@ -700,29 +700,27 @@ export const recordSwipe = async ({
       console.error("[MatchingService] Post-swipe conversation creation error:", err);
     }
   } else if (action === SwipeAction.LIKE && !result.matched && result.targetUserId) {
-    // Notify receiver of new connection request
-    try {
-      await NotificationService.sendToUser((result as any).targetUserId, {
-        category: "requests",
-        type: "connection_request",
-        title: {
-          en: "New Interest",
-          ne: "नयाँ रुचि",
-        },
-        body: {
-          en: `${(result as any).swiperPetName} liked your pet's profile.`,
-          ne: `${(result as any).swiperPetName} ले तपाईंको पाल्तु जनावरको प्रोफाइल मन परायो।`,
-        },
-        data: {
-          route: "/requests",
-          senderPetId: (result as any).swiperPetId,
-          receiverPetId: (result as any).targetPetId,
-        },
-        collapseKey: `interest_${(result as any).swiperPetId}_${(result as any).targetPetId}`,
-      });
-    } catch (err) {
+    // Notify receiver of new connection request without blocking swipe response
+    void NotificationService.sendToUser((result as any).targetUserId, {
+      category: "requests",
+      type: "connection_request",
+      title: {
+        en: "New Interest",
+        ne: "नयाँ रुचि",
+      },
+      body: {
+        en: `${(result as any).swiperPetName} liked your pet's profile.`,
+        ne: `${(result as any).swiperPetName} ले तपाईंको पाल्तु जनावरको प्रोफाइल मन परायो।`,
+      },
+      data: {
+        route: "/requests",
+        senderPetId: (result as any).swiperPetId,
+        receiverPetId: (result as any).targetPetId,
+      },
+      collapseKey: `interest_${(result as any).swiperPetId}_${(result as any).targetPetId}`,
+    }).catch((err: unknown) => {
       console.error("[MatchingService] Notification error for match request:", err);
-    }
+    });
   }
 
   return result;
