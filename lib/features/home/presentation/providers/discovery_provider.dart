@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/errors/app_exception.dart';
 import '../../data/repositories/matching_repository.dart';
 import '../../domain/entities/discovery_pet.dart';
 
@@ -476,12 +477,24 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
         );
       }
     } catch (e) {
+      if (!_isRetryableSwipeError(e)) {
+        if (kDebugMode) {
+          debugPrint(
+            '[Discovery] ❌ Non-retryable swipe error for $petName: $e',
+          );
+        }
+        state = state.copyWith(
+          snackbarMessage: _formatSwipeError(e, petName),
+        );
+        return;
+      }
+
       if (kDebugMode) {
         debugPrint(
           '[Discovery] ⚠️ Background swipe attempt 1 failed for $petName: $e. Retrying once...',
         );
       }
-      // Retry once
+      // Retry once for transient network / 5xx errors
       try {
         final result = await _repository.recordSwipe(
           petId: petId,
@@ -503,11 +516,29 @@ class DiscoveryNotifier extends Notifier<DiscoveryState> {
           );
         }
         state = state.copyWith(
-          snackbarMessage:
-              'Failed to record swipe for $petName. Please check your connection.',
+          snackbarMessage: _formatSwipeError(retryError, petName),
         );
       }
     }
+  }
+
+  bool _isRetryableSwipeError(Object error) {
+    if (error is NetworkException) return true;
+    if (error is ApiException) {
+      return error.statusCode == null || error.statusCode! >= 500;
+    }
+    if (error is AppException) return false;
+    return true;
+  }
+
+  String _formatSwipeError(Object error, String petName) {
+    if (error is NetworkException) {
+      return 'Failed to record swipe for $petName. Please check your connection.';
+    }
+    if (error is AppException && error.message.isNotEmpty) {
+      return error.message;
+    }
+    return 'Failed to record swipe for $petName. Please check your connection.';
   }
 
   void _emitLikeSuccess({
