@@ -23,9 +23,12 @@ final currentFirebaseUidProvider = Provider<String>((ref) {
 // ---------------------------------------------------------------------------
 // Firestore Conversations Stream
 // ---------------------------------------------------------------------------
+// Kept alive while signed in so real-time chat list previews & unread counts
+// stay synchronized across navigation and never tear down/flash on route pops.
+// Automatically restarts whenever currentFirebaseUidProvider changes.
 
 final firestoreConversationsStreamProvider =
-    StreamProvider.autoDispose<List<FirestoreConversation>>((ref) {
+    StreamProvider<List<FirestoreConversation>>((ref) {
       final myUid = ref.watch(currentFirebaseUidProvider);
       final repo = ref.watch(chatRepositoryProvider);
       return repo.watchConversations(myUid);
@@ -38,6 +41,10 @@ final firestoreConversationsStreamProvider =
 final postgresMatchesProvider = FutureProvider<List<MatchConversationModel>>((
   ref,
 ) async {
+  // Tie match cache to the authenticated user so switching accounts never
+  // displays stale matches from a previous user.
+  final myUid = ref.watch(currentFirebaseUidProvider);
+  if (myUid.isEmpty) return [];
   final repo = ref.watch(chatRepositoryProvider);
   return repo.getMatches();
 });
@@ -50,38 +57,61 @@ class ChatConversationsState {
   final List<MatchConversationModel> conversations;
   final bool isLoading;
   final String? errorMessage;
+  final String? syncErrorMessage;
 
   const ChatConversationsState({
     this.conversations = const [],
     this.isLoading = false,
     this.errorMessage,
+    this.syncErrorMessage,
   });
 
   ChatConversationsState copyWith({
     List<MatchConversationModel>? conversations,
     bool? isLoading,
     String? errorMessage,
+    String? syncErrorMessage,
   }) {
     return ChatConversationsState(
       conversations: conversations ?? this.conversations,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
+      syncErrorMessage: syncErrorMessage,
     );
   }
 }
 
 class ChatConversationsNotifier extends Notifier<ChatConversationsState> {
+  String _cachedUid = '';
+  Map<String, FirestoreConversation> _lastKnownFirestoreMap = {};
+  Set<String> _lastRequestedMissingMatchIds = {};
+
   @override
   ChatConversationsState build() {
     final matchesAsync = ref.watch(postgresMatchesProvider);
     final firestoreAsync = ref.watch(firestoreConversationsStreamProvider);
     final myUid = ref.watch(currentFirebaseUidProvider);
 
+    // Reset cache when signed-in user changes
+    if (_cachedUid != myUid) {
+      _cachedUid = myUid;
+      _lastKnownFirestoreMap = {};
+      _lastRequestedMissingMatchIds = {};
+    }
+
+    // Retain last known Firestore snapshots across transient loading/error states
+    // so chat list previews, timestamps, and unread counts never flash back to defaults.
+    if (firestoreAsync.hasValue && firestoreAsync.value != null) {
+      _lastKnownFirestoreMap = {
+        for (final c in firestoreAsync.value!) c.matchId: c,
+      };
+    }
+
     if (matchesAsync.isLoading && !matchesAsync.hasValue) {
       return const ChatConversationsState(isLoading: true);
     }
 
-    if (matchesAsync.hasError) {
+    if (matchesAsync.hasError && !matchesAsync.hasValue) {
       return ChatConversationsState(
         isLoading: false,
         errorMessage: matchesAsync.error.toString(),
@@ -89,8 +119,24 @@ class ChatConversationsNotifier extends Notifier<ChatConversationsState> {
     }
 
     final matches = matchesAsync.value ?? [];
-    final firestoreConvs = firestoreAsync.value ?? [];
-    final firestoreMap = {for (final c in firestoreConvs) c.matchId: c};
+    final firestoreMap = _lastKnownFirestoreMap;
+    final matchIds = {for (final m in matches) m.matchId};
+
+    // If a brand-new active Firestore conversation arrives that isn't in the
+    // cached PostgreSQL matches list yet, auto-refresh /matches once.
+    final missingMatchIds = firestoreMap.values
+        .where((c) => c.isActive && !matchIds.contains(c.matchId))
+        .map((c) => c.matchId)
+        .toSet();
+    if (missingMatchIds.isNotEmpty &&
+        !_sameSet(missingMatchIds, _lastRequestedMissingMatchIds)) {
+      _lastRequestedMissingMatchIds = missingMatchIds;
+      Future.microtask(() {
+        ref.invalidate(postgresMatchesProvider);
+      });
+    } else if (missingMatchIds.isEmpty) {
+      _lastRequestedMissingMatchIds = {};
+    }
 
     // Join PostgreSQL match data with real-time Firestore conversation updates
     final joined = matches.map((match) {
@@ -99,31 +145,56 @@ class ChatConversationsNotifier extends Notifier<ChatConversationsState> {
         return match;
       }
 
-      final otherUid = fConv.participantUids.firstWhere(
-        (uid) => uid != myUid,
-        orElse: () => '',
-      );
+      final otherUid = fConv.otherUid(myUid);
+      final preview = fConv.formattedLastMessagePreview;
 
       return match.copyWith(
-        lastMessage: fConv.lastMessageText ?? match.lastMessage,
+        lastMessage: preview ?? match.lastMessage,
         lastMessageTime: fConv.lastMessageAt ?? match.lastMessageTime,
+        lastMessageSenderUid: fConv.lastMessageSenderUid,
+        lastMessageType: fConv.lastMessageType,
+        otherDeliveredAt: otherUid.isNotEmpty
+            ? fConv.deliveredAtFor(otherUid)
+            : null,
+        otherSeenAt: otherUid.isNotEmpty ? fConv.seenAtFor(otherUid) : null,
+        hasRealMessage: fConv.hasLastMessage,
+        isLastMessagePending: fConv.hasPendingWrites && fConv.hasLastMessage,
         unreadCount: fConv.unreadFor(myUid),
         otherFirebaseUid: otherUid.isNotEmpty ? otherUid : null,
       );
     }).toList();
 
-    // Sort descending by latest message / match time
+    // Sort descending by latest message / match time with stable tie-breaker
     joined.sort((a, b) {
       final timeA = a.lastMessageTime ?? a.matchedAt;
       final timeB = b.lastMessageTime ?? b.matchedAt;
-      return timeB.compareTo(timeA);
+      final cmp = timeB.compareTo(timeA);
+      if (cmp != 0) return cmp;
+      return a.matchId.compareTo(b.matchId);
     });
 
-    return ChatConversationsState(conversations: joined, isLoading: false);
+    final syncError = firestoreAsync.hasError
+        ? firestoreAsync.error.toString()
+        : null;
+
+    return ChatConversationsState(
+      conversations: joined,
+      isLoading: false,
+      syncErrorMessage: syncError,
+    );
+  }
+
+  bool _sameSet(Set<String> a, Set<String> b) {
+    if (a.length != b.length) return false;
+    return a.containsAll(b);
   }
 
   Future<void> loadConversations() async {
+    _lastRequestedMissingMatchIds = {};
     ref.invalidate(postgresMatchesProvider);
+    if (ref.read(firestoreConversationsStreamProvider).hasError) {
+      ref.invalidate(firestoreConversationsStreamProvider);
+    }
   }
 }
 

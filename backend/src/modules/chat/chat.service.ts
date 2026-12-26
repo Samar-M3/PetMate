@@ -471,7 +471,7 @@ export async function notifyChatMessage(
   // 5. Never send for deleted messages
   if (
     msgData.deletedForEveryone === true ||
-    (Array.isArray(msgData.deletedForUsers) && msgData.deletedForUsers.includes(otherFirebaseUid))
+    (Array.isArray(msgData.deletedFor) && msgData.deletedFor.includes(otherFirebaseUid))
   ) {
     return { notified: false, reason: "Message is deleted" };
   }

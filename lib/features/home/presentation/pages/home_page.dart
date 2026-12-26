@@ -242,9 +242,14 @@ class _HomePageState extends ConsumerState<HomePage>
             _visitedNavTabs.add(index);
           });
           if (index == 1) {
-            ref
-                .read(chatConversationsProvider.notifier)
-                .loadConversations();
+            final chatsState = ref.read(chatConversationsProvider);
+            if (chatsState.errorMessage != null ||
+                chatsState.syncErrorMessage != null ||
+                chatsState.conversations.isEmpty) {
+              ref
+                  .read(chatConversationsProvider.notifier)
+                  .loadConversations();
+            }
             ref
                 .read(requestsProvider.notifier)
                 .loadRequests(refresh: true);
