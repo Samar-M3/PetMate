@@ -27,7 +27,9 @@ MessageStatus computeMessageStatus({
     return MessageStatus.sent;
   }
 
-  if (message.id.startsWith('temp_') || message.id.startsWith('pending_')) {
+  if (message.isPending ||
+      message.id.startsWith('temp_') ||
+      message.id.startsWith('pending_')) {
     return MessageStatus.pending;
   }
 
@@ -35,18 +37,36 @@ MessageStatus computeMessageStatus({
     return MessageStatus.sent;
   }
 
-  if (readReceiptsEnabled) {
-    final otherSeen = conversation.seenAtFor(otherUid);
-    if (otherSeen != null && !message.createdAt.isAfter(otherSeen)) {
-      return MessageStatus.read;
-    }
-  }
+  return computeTimestampMessageStatus(
+    messageTime: message.createdAt,
+    otherDeliveredAt: conversation.deliveredAtFor(otherUid),
+    otherSeenAt: conversation.seenAtFor(otherUid),
+    readReceiptsEnabled: readReceiptsEnabled,
+  );
+}
 
-  final otherDelivered = conversation.deliveredAtFor(otherUid);
-  if (otherDelivered != null && !message.createdAt.isAfter(otherDelivered)) {
+/// Computes sent/delivered/read status from timestamps alone (e.g. for chat list previews).
+MessageStatus computeTimestampMessageStatus({
+  required DateTime? messageTime,
+  required DateTime? otherDeliveredAt,
+  required DateTime? otherSeenAt,
+  bool isPending = false,
+  bool readReceiptsEnabled = true,
+}) {
+  if (isPending) {
+    return MessageStatus.pending;
+  }
+  if (messageTime == null) {
+    return MessageStatus.sent;
+  }
+  if (readReceiptsEnabled &&
+      otherSeenAt != null &&
+      !messageTime.isAfter(otherSeenAt)) {
+    return MessageStatus.read;
+  }
+  if (otherDeliveredAt != null && !messageTime.isAfter(otherDeliveredAt)) {
     return MessageStatus.delivered;
   }
-
   return MessageStatus.sent;
 }
 
@@ -160,10 +180,12 @@ class FirestoreConversation {
   final String status; // 'ACTIVE' | 'ENDED'
   final String? endedReason;
   final DateTime? createdAt;
+  final bool hasLastMessage;
   final String? lastMessageText;
   final String? lastMessageSenderUid;
   final String? lastMessageType; // 'text' | 'media'
   final DateTime? lastMessageAt;
+  final bool hasPendingWrites;
   final Map<String, int> unread;
   final Map<String, DateTime?> lastRead;
   final Map<String, DateTime?> deliveredAt;
@@ -175,10 +197,12 @@ class FirestoreConversation {
     required this.status,
     this.endedReason,
     this.createdAt,
+    this.hasLastMessage = false,
     this.lastMessageText,
     this.lastMessageSenderUid,
     this.lastMessageType,
     this.lastMessageAt,
+    this.hasPendingWrites = false,
     this.unread = const {},
     this.lastRead = const {},
     this.deliveredAt = const {},
@@ -195,7 +219,42 @@ class FirestoreConversation {
   String otherUid(String myUid) =>
       participantUids.firstWhere((u) => u != myUid, orElse: () => '');
 
-  factory FirestoreConversation.fromFirestore(DocumentSnapshot snapshot) {
+  /// Formatted preview text for the chat list, handling media/deleted/empty states.
+  String? get formattedLastMessagePreview {
+    if (!hasLastMessage) return null;
+    final trimmed = lastMessageText?.trim() ?? '';
+    if (trimmed.isNotEmpty) return trimmed;
+    if (lastMessageType == 'media') return 'Photo';
+    return 'This message was deleted';
+  }
+
+  FirestoreConversation copyWith({
+    DateTime? lastMessageAt,
+    bool? hasPendingWrites,
+  }) {
+    return FirestoreConversation(
+      matchId: matchId,
+      participantUids: participantUids,
+      status: status,
+      endedReason: endedReason,
+      createdAt: createdAt,
+      hasLastMessage: hasLastMessage,
+      lastMessageText: lastMessageText,
+      lastMessageSenderUid: lastMessageSenderUid,
+      lastMessageType: lastMessageType,
+      lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+      hasPendingWrites: hasPendingWrites ?? this.hasPendingWrites,
+      unread: unread,
+      lastRead: lastRead,
+      deliveredAt: deliveredAt,
+      seenAt: seenAt,
+    );
+  }
+
+  factory FirestoreConversation.fromFirestore(
+    DocumentSnapshot snapshot, {
+    DateTime? pendingTimestampFallback,
+  }) {
     final data = (snapshot.data() as Map<String, dynamic>?) ?? {};
     final lastMsg = data['lastMessage'] as Map<String, dynamic>?;
     final rawUnread = data['unread'] as Map<String, dynamic>? ?? {};
@@ -227,6 +286,12 @@ class FirestoreConversation {
       return null;
     }
 
+    final hasPending = snapshot.metadata.hasPendingWrites;
+    final parsedLastMessageAt = parseTs(data['lastMessageAt']);
+    final effectiveLastMessageAt =
+        parsedLastMessageAt ??
+        ((hasPending && lastMsg != null) ? pendingTimestampFallback : null);
+
     return FirestoreConversation(
       matchId: snapshot.id,
       participantUids:
@@ -237,10 +302,12 @@ class FirestoreConversation {
       status: data['status'] as String? ?? 'ACTIVE',
       endedReason: data['endedReason'] as String?,
       createdAt: parseTs(data['createdAt']),
+      hasLastMessage: lastMsg != null,
       lastMessageText: lastMsg?['text'] as String?,
       lastMessageSenderUid: lastMsg?['senderUid'] as String?,
       lastMessageType: lastMsg?['type'] as String?,
-      lastMessageAt: parseTs(data['lastMessageAt']),
+      lastMessageAt: effectiveLastMessageAt,
+      hasPendingWrites: hasPending,
       unread: unread,
       lastRead: lastRead,
       deliveredAt: deliveredAt,
@@ -292,14 +359,19 @@ class FirestoreMessage {
   bool isVisiblyDeleted(String myUid) =>
       deletedForEveryone || deletedFor.contains(myUid);
 
-  factory FirestoreMessage.fromFirestore(DocumentSnapshot doc) {
+  factory FirestoreMessage.fromFirestore(
+    DocumentSnapshot doc, {
+    DateTime? pendingTimestampFallback,
+  }) {
     final data = (doc.data() as Map<String, dynamic>?) ?? {};
     final ts = data['createdAt'];
-    DateTime dt = DateTime.now();
     final bool pending = doc.metadata.hasPendingWrites;
+    DateTime dt = pendingTimestampFallback ?? DateTime.now();
 
     if (ts is Timestamp) {
       dt = ts.toDate();
+    } else if (ts is String) {
+      dt = DateTime.tryParse(ts) ?? dt;
     }
 
     // Parse replyTo

@@ -103,10 +103,50 @@ class _VetHomeScreenState extends ConsumerState<VetHomeScreen>
       if (myVetAsync.isLoading || myVetAsync.isRefreshing) {
         return const _LoadingScaffold();
       }
-      // If vet profile failed to load (e.g., password setup required), show loading
-      // The VetShell will handle password setup dialog
       if (myVetAsync.hasError) {
-        return const _LoadingScaffold();
+        return Scaffold(
+          backgroundColor: AppColors.cream,
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    size: 48,
+                    color: AppColors.error,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Unable to load veterinarian profile',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    myVetAsync.error.toString(),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () => ref.invalidate(myVetProfileProvider),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         context.go('/login');

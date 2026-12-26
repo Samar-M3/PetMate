@@ -16,6 +16,9 @@ class ChatRepository {
   final Map<String, String> _seenThrough = {};
   final Set<String> _permissionDeniedReceipts = {};
   final Map<String, Future<bool>> _receiptWritesInFlight = {};
+  // Stable local timestamps for optimistic serverTimestamp writes while awaiting server ACK
+  final Map<String, DateTime> _pendingConversationTimestamps = {};
+  final Map<String, DateTime> _pendingMessageTimestamps = {};
 
   ChatRepository(this._apiClient, this._firestore);
 
@@ -83,12 +86,52 @@ class ChatRepository {
         .collection('conversations')
         .where('participantUids', arrayContains: myUid)
         .orderBy('lastMessageAt', descending: true)
-        .snapshots()
-        .map(
-          (snap) => snap.docs
-              .map((d) => FirestoreConversation.fromFirestore(d))
-              .toList(),
-        );
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) {
+          final seenIds = <String>{};
+          final convs = <FirestoreConversation>[];
+
+          for (final doc in snap.docs) {
+            if (!seenIds.add(doc.id)) continue;
+            final data = doc.data();
+            final hasServerLastTs = data['lastMessageAt'] is Timestamp;
+            DateTime? fallback;
+
+            if (hasServerLastTs) {
+              _pendingConversationTimestamps.remove(doc.id);
+            } else if (doc.metadata.hasPendingWrites &&
+                data['lastMessage'] != null) {
+              fallback = _pendingConversationTimestamps.putIfAbsent(
+                doc.id,
+                DateTime.now,
+              );
+            }
+
+            convs.add(
+              FirestoreConversation.fromFirestore(
+                doc,
+                pendingTimestampFallback: fallback,
+              ),
+            );
+          }
+
+          // Keep newly updated optimistic conversations at the top immediately
+          convs.sort((a, b) {
+            final tA =
+                a.lastMessageAt ??
+                a.createdAt ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+            final tB =
+                b.lastMessageAt ??
+                b.createdAt ??
+                DateTime.fromMillisecondsSinceEpoch(0);
+            final cmp = tB.compareTo(tA);
+            if (cmp != 0) return cmp;
+            return a.matchId.compareTo(b.matchId);
+          });
+
+          return convs;
+        });
   }
 
   // 7. Single Conversation Stream
@@ -100,10 +143,26 @@ class ChatRepository {
     return _firestore
         .collection('conversations')
         .doc(conversationId)
-        .snapshots()
-        .map(
-          (doc) => doc.exists ? FirestoreConversation.fromFirestore(doc) : null,
-        );
+        .snapshots(includeMetadataChanges: true)
+        .map((doc) {
+          if (!doc.exists) return null;
+          final data = doc.data();
+          final hasServerLastTs = data?['lastMessageAt'] is Timestamp;
+          DateTime? fallback;
+          if (hasServerLastTs) {
+            _pendingConversationTimestamps.remove(doc.id);
+          } else if (doc.metadata.hasPendingWrites &&
+              data?['lastMessage'] != null) {
+            fallback = _pendingConversationTimestamps.putIfAbsent(
+              doc.id,
+              DateTime.now,
+            );
+          }
+          return FirestoreConversation.fromFirestore(
+            doc,
+            pendingTimestampFallback: fallback,
+          );
+        });
   }
 
   // 8. Messages Stream
@@ -121,15 +180,51 @@ class ChatRepository {
         .collection('messages')
         .orderBy('createdAt', descending: true)
         .limit(limit)
-        .snapshots()
-        .map(
-          (snap) =>
-              snap.docs.map((d) => FirestoreMessage.fromFirestore(d)).toList(),
-        );
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) {
+          final seenIds = <String>{};
+          final messages = <FirestoreMessage>[];
+
+          for (final doc in snap.docs) {
+            if (!seenIds.add(doc.id)) continue;
+            final data = doc.data();
+            final key = '$conversationId:${doc.id}';
+            final hasServerTs = data['createdAt'] is Timestamp;
+            DateTime? fallback;
+
+            if (hasServerTs) {
+              _pendingMessageTimestamps.remove(key);
+            } else {
+              fallback = _pendingMessageTimestamps.putIfAbsent(
+                key,
+                DateTime.now,
+              );
+            }
+
+            messages.add(
+              FirestoreMessage.fromFirestore(
+                doc,
+                pendingTimestampFallback: fallback,
+              ),
+            );
+          }
+
+          // Guarantee stable newest-first ordering even while serverTimestamp is pending
+          messages.sort((a, b) {
+            if (a.isPending != b.isPending) {
+              return a.isPending ? -1 : 1;
+            }
+            final cmp = b.createdAt.compareTo(a.createdAt);
+            if (cmp != 0) return cmp;
+            return b.id.compareTo(a.id);
+          });
+
+          return messages;
+        });
   }
 
   // 9. Send Text Message
-  Future<void> sendMessage(
+  Future<String> sendMessage(
     String conversationId,
     String text,
     String myUid,
@@ -138,17 +233,38 @@ class ChatRepository {
   }) async {
     final trimmed = text.trim();
 
-    if (trimmed.isEmpty || myUid.isEmpty) return;
+    if (trimmed.isEmpty || myUid.isEmpty) return '';
 
     if (trimmed.length > 1000) {
       throw Exception('Message cannot exceed 1000 characters');
     }
 
-    final batch = _firestore.batch();
-
     final convRef = _firestore.collection('conversations').doc(conversationId);
 
+    // Resolve recipient UID if missing so unread counter is always incremented
+    String resolvedOtherUid = otherUid;
+    if (resolvedOtherUid.isEmpty) {
+      try {
+        final convSnap = await convRef.get();
+        final participants = (convSnap.data()?['participantUids'] as List?)
+            ?.map((e) => e.toString())
+            .toList();
+        if (participants != null) {
+          resolvedOtherUid = participants.firstWhere(
+            (u) => u != myUid,
+            orElse: () => '',
+          );
+        }
+      } catch (_) {
+        // Proceed even if lookup fails
+      }
+    }
+
     final msgRef = convRef.collection('messages').doc();
+    final messageId = msgRef.id;
+    final optimisticNow = DateTime.now();
+    _pendingMessageTimestamps['$conversationId:$messageId'] = optimisticNow;
+    _pendingConversationTimestamps[conversationId] = optimisticNow;
 
     final msgData = <String, dynamic>{
       'senderUid': myUid,
@@ -161,33 +277,46 @@ class ChatRepository {
       msgData['replyTo'] = replyTo.toMap();
     }
 
-    batch.set(msgRef, msgData);
-
-    // Only update fields allowed by the existing Firestore rules.
-    // No deliveredAt, seenAt, or lastRead fields are written.
     final Map<String, dynamic> convUpdate = {
       'lastMessage': {'text': trimmed, 'senderUid': myUid, 'type': 'text'},
       'lastMessageAt': FieldValue.serverTimestamp(),
     };
 
-    if (otherUid.isNotEmpty) {
-      convUpdate['unread.$otherUid'] = FieldValue.increment(1);
+    if (resolvedOtherUid.isNotEmpty) {
+      convUpdate['unread.$resolvedOtherUid'] = FieldValue.increment(1);
     }
 
-    batch.update(convRef, convUpdate);
+    Future<void> commitBatch() {
+      final batch = _firestore.batch();
+      batch.set(msgRef, msgData);
+      batch.update(convRef, convUpdate);
+      return batch.commit();
+    }
 
-    final messageId = msgRef.id;
-
-    await batch.commit();
+    try {
+      await commitBatch();
+    } on FirebaseException catch (e) {
+      // If the conversation doc hasn't finished being created right after matching,
+      // ensure it via backend and retry once.
+      if (e.code == 'not-found') {
+        await getMatchChat(conversationId);
+        await commitBatch();
+      } else {
+        _pendingMessageTimestamps.remove('$conversationId:$messageId');
+        rethrow;
+      }
+    }
 
     // Trigger push notification in the background.
     // Notification failure must not block message sending.
     _apiClient
         .post(
-          '/api/v1/chats/$conversationId/notify',
+          '/chats/$conversationId/notify',
           body: {'messageId': messageId},
         )
         .catchError((_) => null);
+
+    return messageId;
   }
 
   // 10. Mark Read
@@ -440,7 +569,7 @@ class ChatRepository {
 
       _apiClient
           .post(
-            '/api/v1/chats/$conversationId/notify',
+            '/chats/$conversationId/notify',
             body: {'messageId': messageId},
           )
           .catchError((_) => null);

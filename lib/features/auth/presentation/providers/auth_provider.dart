@@ -582,7 +582,17 @@ class AuthNotifier extends Notifier<AuthState> with WidgetsBindingObserver {
     final updatedUser = await _repository.completeInitialVeterinarianPassword(
       newPassword,
     );
+    final fbUser = state.firebaseUser ?? _authService.currentUser;
+    if (fbUser != null) {
+      unawaited(
+        ref
+            .read(storageServiceProvider)
+            .saveCachedUserJson(fbUser.uid, updatedUser.toJson()),
+      );
+    }
     state = state.copyWith(user: updatedUser, errorMessage: null);
+    ref.invalidate(myVetProfileProvider);
+    ref.invalidate(appointmentsProvider);
   }
 
   Future<void> logout() async {

@@ -82,8 +82,16 @@ export const ensureConversation = async (
           });
         } else {
           const data = existing.data();
+          const patch: Record<string, any> = {};
           if (data?.status !== "ACTIVE") {
-            await docRef.set({ status: "ACTIVE" }, { merge: true });
+            patch.status = "ACTIVE";
+          }
+          // Backfill lastMessageAt on legacy docs so orderBy('lastMessageAt') never omits them
+          if (!data?.lastMessageAt) {
+            patch.lastMessageAt = data?.createdAt || FieldValue.serverTimestamp();
+          }
+          if (Object.keys(patch).length > 0) {
+            await docRef.set(patch, { merge: true });
           }
         }
 
@@ -419,11 +427,19 @@ export const deleteMessageForEveryone = async (
 
   // If conversation lastMessage was this message, update preview
   try {
-    const convSnap = await convRef.get();
-    const convData = convSnap.data();
-    if (convData?.lastMessage?.senderUid === callerFirebaseUid) {
+    const lastMsgQuery = await convRef
+      .collection("messages")
+      .orderBy("createdAt", "desc")
+      .limit(1)
+      .get();
+
+    if (!lastMsgQuery.empty && lastMsgQuery.docs[0].id === messageId) {
       await convRef.update({
-        "lastMessage.text": "This message was deleted",
+        lastMessage: {
+          text: "This message was deleted",
+          senderUid: callerFirebaseUid,
+          type: msgData.type || "text",
+        },
       });
     }
   } catch (err) {
@@ -588,7 +604,11 @@ export const batchDeleteMessagesForEveryone = async (
     const lastData = lastDoc.data();
     if (lastData.deletedForEveryone) {
       await convRef.update({
-        lastMessage: { text: "", senderUid: lastData.senderUid, type: lastData.type || "text" },
+        lastMessage: {
+          text: "This message was deleted",
+          senderUid: lastData.senderUid,
+          type: lastData.type || "text",
+        },
       });
     }
   }
