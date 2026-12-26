@@ -70,6 +70,12 @@ class MatchConversationModel {
   final DateTime matchedAt;
   final String? lastMessage;
   final DateTime? lastMessageTime;
+  final String? lastMessageSenderUid;
+  final String? lastMessageType;
+  final DateTime? otherDeliveredAt;
+  final DateTime? otherSeenAt;
+  final bool hasRealMessage;
+  final bool isLastMessagePending;
   final int unreadCount;
   final String? otherFirebaseUid;
 
@@ -81,6 +87,12 @@ class MatchConversationModel {
     required this.matchedAt,
     this.lastMessage,
     this.lastMessageTime,
+    this.lastMessageSenderUid,
+    this.lastMessageType,
+    this.otherDeliveredAt,
+    this.otherSeenAt,
+    this.hasRealMessage = false,
+    this.isLastMessagePending = false,
     this.unreadCount = 0,
     this.otherFirebaseUid,
   });
@@ -119,6 +131,12 @@ class MatchConversationModel {
   MatchConversationModel copyWith({
     String? lastMessage,
     DateTime? lastMessageTime,
+    String? lastMessageSenderUid,
+    String? lastMessageType,
+    DateTime? otherDeliveredAt,
+    DateTime? otherSeenAt,
+    bool? hasRealMessage,
+    bool? isLastMessagePending,
     int? unreadCount,
     String? otherFirebaseUid,
   }) {
@@ -130,6 +148,12 @@ class MatchConversationModel {
       matchedAt: matchedAt,
       lastMessage: lastMessage ?? this.lastMessage,
       lastMessageTime: lastMessageTime ?? this.lastMessageTime,
+      lastMessageSenderUid: lastMessageSenderUid ?? this.lastMessageSenderUid,
+      lastMessageType: lastMessageType ?? this.lastMessageType,
+      otherDeliveredAt: otherDeliveredAt ?? this.otherDeliveredAt,
+      otherSeenAt: otherSeenAt ?? this.otherSeenAt,
+      hasRealMessage: hasRealMessage ?? this.hasRealMessage,
+      isLastMessagePending: isLastMessagePending ?? this.isLastMessagePending,
       unreadCount: unreadCount ?? this.unreadCount,
       otherFirebaseUid: otherFirebaseUid ?? this.otherFirebaseUid,
     );

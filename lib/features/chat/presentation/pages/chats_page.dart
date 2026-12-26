@@ -35,15 +35,61 @@ class ChatsPage extends ConsumerStatefulWidget {
   ConsumerState<ChatsPage> createState() => _ChatsPageState();
 }
 
-class _ChatsPageState extends ConsumerState<ChatsPage> {
+class _ChatsPageState extends ConsumerState<ChatsPage>
+    with WidgetsBindingObserver {
   ChatFilterTab _selectedTab = ChatFilterTab.active;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       ref.read(outgoingRequestsProvider.notifier).loadOutgoingRequests();
+      _markPendingDeliveries(
+        ref.read(firestoreConversationsStreamProvider).value,
+      );
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      final firestoreAsync = ref.read(firestoreConversationsStreamProvider);
+      if (firestoreAsync.hasError) {
+        ref.invalidate(firestoreConversationsStreamProvider);
+      } else {
+        _markPendingDeliveries(firestoreAsync.value);
+      }
+    }
+  }
+
+  void _markPendingDeliveries(List<FirestoreConversation>? convs) {
+    if (!mounted || convs == null) return;
+    final myUid = ref.read(currentFirebaseUidProvider);
+    if (myUid.isEmpty) return;
+
+    final repo = ref.read(chatRepositoryProvider);
+    for (final conv in convs) {
+      if (!conv.participantUids.contains(myUid)) continue;
+      if (conv.status != 'ACTIVE') continue;
+      final lastMsgAt = conv.lastMessageAt;
+      if (lastMsgAt == null ||
+          conv.lastMessageSenderUid == null ||
+          conv.lastMessageSenderUid == myUid) {
+        continue;
+      }
+      final myDelivered = conv.deliveredAtFor(myUid);
+      if (myDelivered == null || lastMsgAt.isAfter(myDelivered)) {
+        repo.markDelivered(conv.matchId, myUid, lastMessageAt: lastMsgAt);
+      }
+    }
   }
 
   void _onTabSelected(ChatFilterTab tab) {
@@ -60,29 +106,11 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final myUid = ref.watch(currentFirebaseUidProvider);
-
     // Mark delivery watermark for all active conversations while on ChatsPage
     ref.listen<AsyncValue<List<FirestoreConversation>>>(
       firestoreConversationsStreamProvider,
       (_, next) {
-        final convs = next.value;
-        if (convs == null || myUid.isEmpty) return;
-        final repo = ref.read(chatRepositoryProvider);
-        for (final conv in convs) {
-          if (!conv.participantUids.contains(myUid)) continue;
-          if (conv.status != 'ACTIVE') continue;
-          final lastMsgAt = conv.lastMessageAt;
-          if (lastMsgAt == null ||
-              conv.lastMessageSenderUid == null ||
-              conv.lastMessageSenderUid == myUid) {
-            continue;
-          }
-          final myDelivered = conv.deliveredAtFor(myUid);
-          if (myDelivered == null || lastMsgAt.isAfter(myDelivered)) {
-            repo.markDelivered(conv.matchId, myUid, lastMessageAt: lastMsgAt);
-          }
-        }
+        _markPendingDeliveries(next.value);
       },
     );
 
@@ -192,26 +220,76 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
       );
     }
 
-    return RefreshIndicator(
-      color: _primaryTeal,
-      onRefresh: () =>
-          ref.read(chatConversationsProvider.notifier).loadConversations(),
-      child: ListView.separated(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.only(
-          top: 4,
-          bottom: 24 + MediaQuery.paddingOf(context).bottom,
+    final syncBanner = conversationsState.syncErrorMessage != null
+        ? Material(
+            color: const Color(0xFFFFF4E5),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.sync_problem_rounded,
+                    size: 16,
+                    color: _coralAccent,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'Reconnecting to live chat updates...',
+                      style: TextStyle(fontSize: 12, color: _charcoalText),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref
+                        .read(chatConversationsProvider.notifier)
+                        .loadConversations(),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 28),
+                    ),
+                    child: const Text(
+                      'Retry',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _primaryTeal,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : null;
+
+    return Column(
+      children: [
+        ?syncBanner,
+        Expanded(
+          child: RefreshIndicator(
+            color: _primaryTeal,
+            onRefresh: () => ref
+                .read(chatConversationsProvider.notifier)
+                .loadConversations(),
+            child: ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.only(
+                top: 4,
+                bottom: 24 + MediaQuery.paddingOf(context).bottom,
+              ),
+              itemCount: conversations.length,
+              separatorBuilder: (_, _) => const Divider(
+                height: 1,
+                indent: 76,
+                endIndent: 20,
+                color: _softBorder,
+              ),
+              itemBuilder: (context, index) =>
+                  _buildConversationTile(context, conversations[index]),
+            ),
+          ),
         ),
-        itemCount: conversations.length,
-        separatorBuilder: (_, _) => const Divider(
-          height: 1,
-          indent: 76,
-          endIndent: 20,
-          color: _softBorder,
-        ),
-        itemBuilder: (context, index) =>
-            _buildConversationTile(context, conversations[index]),
-      ),
+      ],
     );
   }
 
@@ -631,102 +709,21 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
                   Row(
                     children: [
                       Expanded(
-                        child: Consumer(
-                          builder: (context, ref, _) {
-                            final myUid = ref.watch(currentFirebaseUidProvider);
-                            final convAsync = ref.watch(
-                              singleConversationProvider(conv.matchId),
-                            );
-                            final fConv = convAsync.value;
-                            final isMyLastMessage =
-                                fConv?.lastMessageSenderUid == myUid &&
-                                myUid.isNotEmpty;
-
-                            final snippet =
-                                conv.lastMessage ??
-                                'Tap to start chatting...';
-                            if (isMyLastMessage && fConv != null) {
-                              final readReceipts = ref.watch(
-                                readReceiptsSettingProvider,
-                              );
-                              final convOtherUid = fConv.otherUid(myUid);
-                              MessageStatus listStatus = MessageStatus.sent;
-                              if (readReceipts) {
-                                final otherSeen = fConv.seenAtFor(convOtherUid);
-                                if (otherSeen != null &&
-                                    fConv.lastMessageAt != null &&
-                                    !fConv.lastMessageAt!.isAfter(otherSeen)) {
-                                  listStatus = MessageStatus.read;
-                                }
-                              }
-                              if (listStatus != MessageStatus.read) {
-                                final otherDelivered = fConv.deliveredAtFor(
-                                  convOtherUid,
-                                );
-                                if (otherDelivered != null &&
-                                    fConv.lastMessageAt != null &&
-                                    !fConv.lastMessageAt!.isAfter(
-                                      otherDelivered,
-                                    )) {
-                                  listStatus = MessageStatus.delivered;
-                                }
-                              }
-                              return Row(
-                                children: [
-                                  MessageStatusWidget(
-                                    status: listStatus,
-                                    size: 14,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      snippet,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: conv.unreadCount > 0
-                                            ? _charcoalText
-                                            : _mutedText,
-                                        fontWeight: conv.unreadCount > 0
-                                            ? FontWeight.w500
-                                            : FontWeight.normal,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              );
-                            }
-
-                            return Text(
-                              snippet,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: conv.unreadCount > 0
-                                    ? _charcoalText
-                                    : _mutedText,
-                                fontWeight: conv.unreadCount > 0
-                                    ? FontWeight.w500
-                                    : FontWeight.normal,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            );
-                          },
-                        ),
+                        child: _buildConversationPreview(conv),
                       ),
                       if (conv.unreadCount > 0)
                         Container(
                           margin: const EdgeInsets.only(left: 8),
-                          width: 20,
+                          constraints: const BoxConstraints(minWidth: 20),
                           height: 20,
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
                           decoration: const BoxDecoration(
                             color: _coralAccent,
-                            shape: BoxShape.circle,
+                            borderRadius: BorderRadius.all(Radius.circular(10)),
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            '${conv.unreadCount}',
+                            conv.unreadCount > 99 ? '99+' : '${conv.unreadCount}',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 10,
@@ -742,6 +739,76 @@ class _ChatsPageState extends ConsumerState<ChatsPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildConversationPreview(MatchConversationModel conv) {
+    final myUid = ref.watch(currentFirebaseUidProvider);
+    final isMyLastMessage =
+        conv.hasRealMessage &&
+        conv.lastMessageSenderUid == myUid &&
+        myUid.isNotEmpty;
+
+    final rawSnippet = (conv.lastMessage ?? '').trim();
+    final snippet = rawSnippet.isNotEmpty
+        ? rawSnippet
+        : (conv.lastMessageType == 'media'
+              ? 'Photo'
+              : 'Tap to start chatting...');
+    final isDeletedPreview = snippet == 'This message was deleted';
+    final isMediaPreview = conv.lastMessageType == 'media' && !isDeletedPreview;
+    final isVideoPreview =
+        isMediaPreview && snippet.toLowerCase().contains('video');
+
+    final textWidget = Text(
+      snippet,
+      style: TextStyle(
+        fontSize: 13,
+        fontStyle: isDeletedPreview ? FontStyle.italic : FontStyle.normal,
+        color: isDeletedPreview
+            ? _mutedText
+            : (conv.unreadCount > 0 ? _charcoalText : _mutedText),
+        fontWeight: (conv.unreadCount > 0 && !isDeletedPreview)
+            ? FontWeight.w600
+            : FontWeight.normal,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+
+    if (!isMyLastMessage && !isMediaPreview) {
+      return textWidget;
+    }
+
+    final readReceipts = ref.watch(readReceiptsSettingProvider);
+    final listStatus = isMyLastMessage
+        ? computeTimestampMessageStatus(
+            messageTime: conv.lastMessageTime,
+            otherDeliveredAt: conv.otherDeliveredAt,
+            otherSeenAt: conv.otherSeenAt,
+            isPending: conv.isLastMessagePending,
+            readReceiptsEnabled: readReceipts,
+          )
+        : null;
+
+    return Row(
+      children: [
+        if (listStatus != null) ...[
+          MessageStatusWidget(status: listStatus, size: 14),
+          const SizedBox(width: 4),
+        ],
+        if (isMediaPreview) ...[
+          Icon(
+            isVideoPreview
+                ? Icons.videocam_outlined
+                : Icons.photo_outlined,
+            size: 15,
+            color: conv.unreadCount > 0 ? _charcoalText : _mutedText,
+          ),
+          const SizedBox(width: 4),
+        ],
+        Expanded(child: textWidget),
+      ],
     );
   }
 

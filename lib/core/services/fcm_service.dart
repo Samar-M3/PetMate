@@ -32,6 +32,12 @@ class ActiveConversationNotifier extends Notifier<String?> {
   void setActive(String? conversationId) {
     state = conversationId;
   }
+
+  void clearIfActive(String conversationId) {
+    if (state == conversationId) {
+      state = null;
+    }
+  }
 }
 
 // -----------------------------------------------------------------------------
