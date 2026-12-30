@@ -28,17 +28,18 @@ import {
   wishlistAdd,
   wishlistRemove,
 } from "./shop.controller.ts";
+import { cacheMiddlewares } from "../../middleware/cache.middleware.ts";
 
 const router = Router();
 
 // Public catalogue routes intentionally have no Firebase middleware.
-router.get("/categories", categories);
-router.get("/categories/:id", category);
-router.get("/products", products);
-router.get("/products/featured", featured);
-router.get("/products/new-arrivals", newArrivals);
-router.get("/products/recommended", recommended);
-router.get("/products/:id", product);
+router.get("/categories", cacheMiddlewares.categories, categories);
+router.get("/categories/:id", cacheMiddlewares.categories, category);
+router.get("/products", cacheMiddlewares.products, products);
+router.get("/products/featured", cacheMiddlewares.default, featured);
+router.get("/products/new-arrivals", cacheMiddlewares.default, newArrivals);
+router.get("/products/recommended", cacheMiddlewares.default, recommended);
+router.get("/products/:id", cacheMiddlewares.productDetail, product);
 
 // Customer routes authenticate with Firebase and derive ownership from req.user.
 router.get("/cart", authenticateFirebase, requireInitializedUser, cart);

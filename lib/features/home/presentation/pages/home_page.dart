@@ -8,6 +8,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/fcm_service.dart';
 import '../../../../core/services/in_app_notification_service.dart';
 import '../../../../core/widgets/double_back_exit_wrapper.dart';
+import '../../../../core/widgets/empty_state.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../auth/domain/entities/user_entity.dart';
 import '../../../chat/presentation/pages/chats_page.dart';
@@ -660,75 +661,19 @@ class _HomePageState extends ConsumerState<HomePage>
 
 // State D: Empty state
     if (pets.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppColors.textMuted.withValues(alpha: 0.10),
-                ),
-                child: Icon(
-                  isForYou ? Icons.favorite_border : Icons.pets_outlined,
-                  size: 36,
-                  color: AppColors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                isForYou ? 'No Recommendations Yet' : 'No Pets Found',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                isForYou
-                    ? 'No ${activePetSpecies != null ? activePetSpecies.toLowerCase() : 'pet'} recommendations available right now. Check back later!'
-                    : 'No pets found nearby. Try again later or adjust your preferences.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  height: 1.4,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  elevation: 0,
-                ),
-                onPressed: () {
-                  discoveryNotifier.resetDeck();
-                },
-                icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
-                label: const Text(
-                  'Refresh',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
+      return EmptyState.noMatches(
+        title: isForYou ? 'No Recommendations Yet' : 'No Pets Found',
+        message: isForYou
+            ? 'No ${activePetSpecies != null ? activePetSpecies.toLowerCase() : 'pet'} recommendations available right now. Check back later!'
+            : 'No pets found nearby. Try again later or adjust your preferences.',
+        actions: [
+          EmptyStateAction(
+            label: 'Refresh',
+            icon: Icons.refresh_rounded,
+            onPressed: () => discoveryNotifier.resetDeck(),
+            style: EmptyStateActionStyle.primary,
           ),
-        ),
+        ],
       );
     }
 

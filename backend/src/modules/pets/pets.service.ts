@@ -14,6 +14,7 @@ import type {
 } from "./pets.validation.ts";
 import { calculateAgeInMonths, calculateAgeString } from "../matching/matching.service.ts";
 import { endConversation } from "../../services/firestore.service.ts";
+import { getOrSetCache, CacheKeys, CacheTTL, CacheInvalidation } from "../../services/redis.service.ts";
 
 export interface CreatePetDTO {
   name: string;
@@ -170,7 +171,7 @@ export const patchPetForUser = async (
   petId: string,
   input: PatchPetInput
 ) => {
-  return await prisma.$transaction(async (tx) => {
+  const updatedPet = await prisma.$transaction(async (tx) => {
     const existing = await tx.pet.findFirst({
       where: { id: petId, userId },
     });
@@ -214,7 +215,7 @@ export const patchPetForUser = async (
       });
     }
 
-    const updatedPet = await tx.pet.update({
+    const updated = await tx.pet.update({
       where: { id: petId },
       data: {
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
@@ -311,9 +312,14 @@ export const patchPetForUser = async (
       });
     }
 
-    return updatedPet;
+    return updated;
   });
-};
+
+  // Invalidate cache for this pet
+  await CacheInvalidation.onPetChange(userId, petId);
+
+  return updatedPet;
+}
 
 export const createPetForUser = async (userId: string, data: CreatePetDTO) => {
   if (!data.name || data.name.trim().length === 0) {
@@ -335,7 +341,7 @@ export const createPetForUser = async (userId: string, data: CreatePetDTO) => {
   const parsedDate = data.dateOfBirth ? new Date(data.dateOfBirth) : null;
   const resolvedImageUrl = data.imageUrl || data.profilePictureUrl || null;
 
-  return await prisma.$transaction(async (tx) => {
+  const pet = await prisma.$transaction(async (tx) => {
     // 1. Enforce MAX_PETS_PER_OWNER inside transaction
     const existingCount = await tx.pet.count({
       where: { userId },
@@ -368,7 +374,7 @@ export const createPetForUser = async (userId: string, data: CreatePetDTO) => {
     const isComplete = missingFields.length === 0;
     const shouldStartActive = isComplete && activePetCount === 0;
 
-    const pet = await tx.pet.create({
+    const newPet = await tx.pet.create({
       data: {
         userId,
         name: data.name.trim(),
@@ -402,9 +408,14 @@ export const createPetForUser = async (userId: string, data: CreatePetDTO) => {
       },
     });
 
-    return pet;
+    return newPet;
   });
-};
+
+  // Invalidate cache for the new pet
+  await CacheInvalidation.onPetChange(userId, pet.id);
+
+  return pet;
+}
 
 export const getPetsForUser = async (userId: string) => {
   return await prisma.pet.findMany({
@@ -500,7 +511,7 @@ export const setPetActivation = async (
 ) => {
   const { active } = dto;
 
-  return await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // 1. Lock the owner's user row with SELECT ... FOR UPDATE to prevent concurrent race conditions
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
 
@@ -585,7 +596,12 @@ export const setPetActivation = async (
         : "Pet activated successfully",
     };
   });
-};
+
+  // Invalidate cache for this pet
+  await CacheInvalidation.onPetChange(userId, petId);
+
+  return result;
+}
 
 export const deletePetForUser = async (userId: string, petId: string, isAdmin = false) => {
   const whereClause = isAdmin ? { id: petId } : { id: petId, userId };
@@ -660,8 +676,11 @@ export const deletePetForUser = async (userId: string, petId: string, isAdmin = 
     }
   }
 
+  // Invalidate cache for this pet
+  await CacheInvalidation.onPetChange(userId, petId);
+
   return { id: petId, deleted: true };
-};
+}
 
 /**
  * Uploads a pet photo to Cloudinary, attaches it to the Pet record,
@@ -712,12 +731,15 @@ export const uploadPetPhoto = async (
       await deleteImage(oldPublicId);
     }
 
+    // Invalidate cache for this pet
+    await CacheInvalidation.onPetChange(userId, petId);
+
     return updated;
   } catch (err) {
     await deleteImage(uploaded.imagePublicId);
     throw err;
   }
-};
+}
 
 export const removePetPhoto = async (
   userId: string,
@@ -747,8 +769,11 @@ export const removePetPhoto = async (
     include: { images: true },
   });
 
+  // Invalidate cache for this pet
+  await CacheInvalidation.onPetChange(userId, petId);
+
   return updatedPet;
-};
+}
 
 export const getPublicPetProfile = async (callerUserId: string, petId: string) => {
   if (!petId || typeof petId !== "string" || petId.trim().length === 0) {
@@ -757,227 +782,234 @@ export const getPublicPetProfile = async (callerUserId: string, petId: string) =
 
   const trimmedId = petId.trim();
 
-  // 1. Fetch pet with images and owner info
-  const pet = await prisma.pet.findUnique({
-    where: { id: trimmedId },
-    include: {
-      images: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
-      user: {
+  // Use cache for the public pet profile (caller-specific)
+  return getOrSetCache(
+    CacheKeys.publicPetProfile(callerUserId, trimmedId),
+    async () => {
+      // 1. Fetch pet with images and owner info
+      const pet = await prisma.pet.findUnique({
+        where: { id: trimmedId },
         include: {
-          profile: true,
-        },
-      },
-    },
-  });
-
-  if (!pet) {
-    throw new AppError("Pet is not available", 404);
-  }
-
-  // 2. Owner active check (Never return if owner account is suspended / deactivated)
-  if (!pet.user.isActive) {
-    throw new AppError("Pet is not available", 404);
-  }
-
-  // 2b. Block check (Never return if caller and pet owner have a block between them)
-  if (callerUserId && callerUserId !== pet.userId) {
-    const block = await prisma.userBlock.findFirst({
-      where: {
-        OR: [
-          { blockerId: callerUserId, blockedId: pet.userId },
-          { blockerId: pet.userId, blockedId: callerUserId },
-        ],
-      },
-    });
-    if (block) {
-      throw new AppError("Pet is not available", 404);
-    }
-  }
-
-  // 3. Completeness check
-  const completenessMissing = checkPetProfileCompleteness({
-    name: pet.name,
-    animalType: pet.animalType,
-    breed: pet.breed,
-    gender: pet.gender,
-    dateOfBirth: pet.dateOfBirth,
-    imageUrl: pet.imageUrl,
-    profilePictureUrl: pet.profilePictureUrl,
-    images: pet.images,
-  });
-  const isComplete = completenessMissing.length === 0;
-
-  // 4. Exception check:
-  // If caller is the pet owner, or is matched with this pet, or has a request (sent or received) with it,
-  // return the profile even if the pet is switched off (isActive === false).
-  const isOwner = pet.userId === callerUserId;
-
-  let hasMatchOrRequest = false;
-  let relationship: "NONE" | "REQUEST_SENT" | "REQUEST_RECEIVED" | "MATCHED" = "NONE";
-
-  if (!isOwner) {
-    // Check match between any of caller's pets and target pet
-    const activeMatch = await prisma.match.findFirst({
-      where: {
-        status: MatchStatus.ACTIVE,
-        OR: [
-          { petAId: pet.id, petB: { userId: callerUserId } },
-          { petBId: pet.id, petA: { userId: callerUserId } },
-        ],
-      },
-    });
-
-    if (activeMatch) {
-      hasMatchOrRequest = true;
-      relationship = "MATCHED";
-    } else {
-      // Check pending request received: targetPet -> caller's pet
-      const requestReceived = await prisma.connectionRequest.findFirst({
-        where: {
-          status: RequestStatus.PENDING,
-          senderPetId: pet.id,
-          receiverUserId: callerUserId,
+          images: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
+          user: {
+            include: {
+              profile: true,
+            },
+          },
         },
       });
 
-      if (requestReceived) {
-        hasMatchOrRequest = true;
-        relationship = "REQUEST_RECEIVED";
-      } else {
-        // Check pending request sent: caller's pet -> targetPet
-        const requestSent = await prisma.connectionRequest.findFirst({
+      if (!pet) {
+        throw new AppError("Pet is not available", 404);
+      }
+
+      // 2. Owner active check (Never return if owner account is suspended / deactivated)
+      if (!pet.user.isActive) {
+        throw new AppError("Pet is not available", 404);
+      }
+
+      // 2b. Block check (Never return if caller and pet owner have a block between them)
+      if (callerUserId && callerUserId !== pet.userId) {
+        const block = await prisma.userBlock.findFirst({
           where: {
-            status: RequestStatus.PENDING,
-            senderUserId: callerUserId,
-            receiverPetId: pet.id,
+            OR: [
+              { blockerId: callerUserId, blockedId: pet.userId },
+              { blockerId: pet.userId, blockedId: callerUserId },
+            ],
+          },
+        });
+        if (block) {
+          throw new AppError("Pet is not available", 404);
+        }
+      }
+
+      // 3. Completeness check
+      const completenessMissing = checkPetProfileCompleteness({
+        name: pet.name,
+        animalType: pet.animalType,
+        breed: pet.breed,
+        gender: pet.gender,
+        dateOfBirth: pet.dateOfBirth,
+        imageUrl: pet.imageUrl,
+        profilePictureUrl: pet.profilePictureUrl,
+        images: pet.images,
+      });
+      const isComplete = completenessMissing.length === 0;
+
+      // 4. Exception check:
+      // If caller is the pet owner, or is matched with this pet, or has a request (sent or received) with it,
+      // return the profile even if the pet is switched off (isActive === false).
+      const isOwner = pet.userId === callerUserId;
+
+      let hasMatchOrRequest = false;
+      let relationship: "NONE" | "REQUEST_SENT" | "REQUEST_RECEIVED" | "MATCHED" = "NONE";
+
+      if (!isOwner) {
+        // Check match between any of caller's pets and target pet
+        const activeMatch = await prisma.match.findFirst({
+          where: {
+            status: MatchStatus.ACTIVE,
+            OR: [
+              { petAId: pet.id, petB: { userId: callerUserId } },
+              { petBId: pet.id, petA: { userId: callerUserId } },
+            ],
           },
         });
 
-        if (requestSent) {
+        if (activeMatch) {
           hasMatchOrRequest = true;
-          relationship = "REQUEST_SENT";
+          relationship = "MATCHED";
         } else {
-          // Check if there was an ended match or historical request that still qualifies as exception
-          const pastConnection = await prisma.connectionRequest.findFirst({
+          // Check pending request received: targetPet -> caller's pet
+          const requestReceived = await prisma.connectionRequest.findFirst({
             where: {
-              OR: [
-                { senderPetId: pet.id, receiverUserId: callerUserId },
-                { receiverPetId: pet.id, senderUserId: callerUserId },
-              ],
+              status: RequestStatus.PENDING,
+              senderPetId: pet.id,
+              receiverUserId: callerUserId,
             },
           });
-          const pastMatch = await prisma.match.findFirst({
-            where: {
-              OR: [
-                { petAId: pet.id, petB: { userId: callerUserId } },
-                { petBId: pet.id, petA: { userId: callerUserId } },
-              ],
-            },
-          });
-          if (pastConnection || pastMatch) {
+
+          if (requestReceived) {
             hasMatchOrRequest = true;
+            relationship = "REQUEST_RECEIVED";
+          } else {
+            // Check pending request sent: caller's pet -> targetPet
+            const requestSent = await prisma.connectionRequest.findFirst({
+              where: {
+                status: RequestStatus.PENDING,
+                senderUserId: callerUserId,
+                receiverPetId: pet.id,
+              },
+            });
+
+            if (requestSent) {
+              hasMatchOrRequest = true;
+              relationship = "REQUEST_SENT";
+            } else {
+              // Check if there was an ended match or historical request that still qualifies as exception
+              const pastConnection = await prisma.connectionRequest.findFirst({
+                where: {
+                  OR: [
+                    { senderPetId: pet.id, receiverUserId: callerUserId },
+                    { receiverPetId: pet.id, senderUserId: callerUserId },
+                  ],
+                },
+              });
+              const pastMatch = await prisma.match.findFirst({
+                where: {
+                  OR: [
+                    { petAId: pet.id, petB: { userId: callerUserId } },
+                    { petBId: pet.id, petA: { userId: callerUserId } },
+                  ],
+                },
+              });
+              if (pastConnection || pastMatch) {
+                hasMatchOrRequest = true;
+              }
+            }
           }
         }
       }
-    }
-  }
 
-  // 5. canSwipe calculation:
-  // true ONLY when relationship is NONE, caller is not owner, and caller has at least one pet
-  let canSwipe = false;
-  if (!isOwner && relationship === "NONE") {
-    const callerPet = await prisma.pet.findFirst({
-      where: {
-        userId: callerUserId,
-      },
-      select: { id: true },
-    });
-    canSwipe = Boolean(callerPet);
-  }
-
-  // 6. Ordered photo URLs (main photo first, then additional photos)
-  const photos: string[] = [];
-  const primaryPhoto = pet.imageUrl || pet.profilePictureUrl;
-  if (primaryPhoto) {
-    photos.push(primaryPhoto);
-  }
-  for (const img of pet.images) {
-    if (img.imageUrl && !photos.includes(img.imageUrl)) {
-      if (img.isMain) {
-        photos.unshift(img.imageUrl);
-      } else {
-        photos.push(img.imageUrl);
+      // 5. canSwipe calculation:
+      // true ONLY when relationship is NONE, caller is not owner, and caller has at least one pet
+      let canSwipe = false;
+      if (!isOwner && relationship === "NONE") {
+        const callerPet = await prisma.pet.findFirst({
+          where: {
+            userId: callerUserId,
+          },
+          select: { id: true },
+        });
+        canSwipe = Boolean(callerPet);
       }
-    }
-  }
-  const uniquePhotos = Array.from(new Set(photos));
 
-  // Health badges (NEVER include private allergies / healthNotes / vetRecordUrls)
-  const resolvedVaccinationStatus =
-    pet.vaccinationStatus?.trim() ||
-    (pet.vaccinationLevel === "FULL"
-      ? "Fully Vaccinated"
-      : pet.vaccinationLevel === "PARTIAL"
-        ? "Partially Vaccinated"
-        : null);
+      // 6. Ordered photo URLs (main photo first, then additional photos)
+      const photos: string[] = [];
+      const primaryPhoto = pet.imageUrl || pet.profilePictureUrl;
+      if (primaryPhoto) {
+        photos.push(primaryPhoto);
+      }
+      for (const img of pet.images) {
+        if (img.imageUrl && !photos.includes(img.imageUrl)) {
+          if (img.isMain) {
+            photos.unshift(img.imageUrl);
+          } else {
+            photos.push(img.imageUrl);
+          }
+        }
+      }
+      const uniquePhotos = Array.from(new Set(photos));
 
-  const healthBadges: string[] = [];
-  if (resolvedVaccinationStatus) {
-    healthBadges.push(resolvedVaccinationStatus);
-  }
+      // Health badges (NEVER include private allergies / healthNotes / vetRecordUrls)
+      const resolvedVaccinationStatus =
+        pet.vaccinationStatus?.trim() ||
+        (pet.vaccinationLevel === "FULL"
+          ? "Fully Vaccinated"
+          : pet.vaccinationLevel === "PARTIAL"
+            ? "Partially Vaccinated"
+            : null);
 
-  const ageMonths = calculateAgeInMonths(pet.dateOfBirth);
-  const ageString = calculateAgeString(pet.dateOfBirth);
+      const healthBadges: string[] = [];
+      if (resolvedVaccinationStatus) {
+        healthBadges.push(resolvedVaccinationStatus);
+      }
 
-  const ownerProfile = pet.user.profile;
-  const ownerSummary = {
-    id: pet.user.id,
-    displayName: ownerProfile?.fullName || ownerProfile?.username || "Pet Parent",
-    avatarUrl: ownerProfile?.profilePictureUrl || ownerProfile?.imageUrl || null,
-  };
+      const ageMonths = calculateAgeInMonths(pet.dateOfBirth);
+      const ageString = calculateAgeString(pet.dateOfBirth);
 
-  const area =
-    [pet.city, pet.district].filter(Boolean).join(", ") ||
-    [ownerProfile?.city, ownerProfile?.district].filter(Boolean).join(", ") ||
-    ownerProfile?.area ||
-    ownerProfile?.location ||
-    "Kathmandu, Nepal";
+      const ownerProfile = pet.user.profile;
+      const ownerSummary = {
+        id: pet.user.id,
+        displayName: ownerProfile?.fullName || ownerProfile?.username || "Pet Parent",
+        avatarUrl: ownerProfile?.profilePictureUrl || ownerProfile?.imageUrl || null,
+      };
 
-  const combinedPersonality = Array.from(
-    new Set([
-      ...(pet.personality || []).map((t) => t.trim()).filter(Boolean),
-      ...(pet.temperament || []).map((t) => t.trim()).filter(Boolean),
-    ])
+      const area =
+        [pet.city, pet.district].filter(Boolean).join(", ") ||
+        [ownerProfile?.city, ownerProfile?.district].filter(Boolean).join(", ") ||
+        ownerProfile?.area ||
+        ownerProfile?.location ||
+        "Kathmandu, Nepal";
+
+      const combinedPersonality = Array.from(
+        new Set([
+          ...(pet.personality || []).map((t) => t.trim()).filter(Boolean),
+          ...(pet.temperament || []).map((t) => t.trim()).filter(Boolean),
+        ])
+      );
+
+      // Explicit allowlist payload (never spread Prisma object)
+      return {
+        id: pet.id,
+        name: pet.name,
+        species: pet.speciesOther?.trim() || pet.animalType || pet.species || "Pet",
+        breed: pet.breed || "Mixed",
+        sex: pet.gender || "Unknown",
+        ageMonths,
+        ageString,
+        weight: pet.weightKg != null ? `${pet.weightKg} kg` : null,
+        weightKg: pet.weightKg,
+        sizeCategory: pet.sizeCategory,
+        color: pet.colorCoat?.trim() || pet.color?.trim() || null,
+        purpose: pet.purpose,
+        isNeutered: pet.isNeutered,
+        hasLitters: pet.hasLitters,
+        litterCount: pet.litterCount,
+        hasPedigree: pet.hasPedigree,
+        vaccinationStatus: resolvedVaccinationStatus,
+        lastVaccinatedDate: pet.rabiesVaccineDate ? pet.rabiesVaccineDate.toISOString() : null,
+        lastCheckup: pet.lastCheckup,
+        area,
+        about: pet.bio?.trim() || pet.description?.trim() || "",
+        photos: uniquePhotos,
+        healthBadges,
+        personality: combinedPersonality,
+        owner: ownerSummary,
+        relationship,
+        canSwipe,
+      };
+    },
+    CacheTTL.PUBLIC_PET_PROFILE
   );
-
-  // Explicit allowlist payload (never spread Prisma object)
-  return {
-    id: pet.id,
-    name: pet.name,
-    species: pet.speciesOther?.trim() || pet.animalType || pet.species || "Pet",
-    breed: pet.breed || "Mixed",
-    sex: pet.gender || "Unknown",
-    ageMonths,
-    ageString,
-    weight: pet.weightKg != null ? `${pet.weightKg} kg` : null,
-    weightKg: pet.weightKg,
-    sizeCategory: pet.sizeCategory,
-    color: pet.colorCoat?.trim() || pet.color?.trim() || null,
-    purpose: pet.purpose,
-    isNeutered: pet.isNeutered,
-    hasLitters: pet.hasLitters,
-    litterCount: pet.litterCount,
-    hasPedigree: pet.hasPedigree,
-    vaccinationStatus: resolvedVaccinationStatus,
-    lastVaccinatedDate: pet.rabiesVaccineDate ? pet.rabiesVaccineDate.toISOString() : null,
-    lastCheckup: pet.lastCheckup,
-    area,
-    about: pet.bio?.trim() || pet.description?.trim() || "",
-    photos: uniquePhotos,
-    healthBadges,
-    personality: combinedPersonality,
-    owner: ownerSummary,
-    relationship,
-    canSwipe,
-  };
 };

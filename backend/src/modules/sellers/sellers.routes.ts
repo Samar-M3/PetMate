@@ -23,6 +23,7 @@ import {
 import { requireApprovedSeller } from "./sellers.middleware.ts";
 import { uploadImage } from "../uploads/uploads.controller.ts";
 import { handleSingleImageUpload } from "../../middleware/upload.middleware.ts";
+import { cacheMiddlewares } from "../../middleware/cache.middleware.ts";
 
 const router = Router();
 
@@ -43,6 +44,7 @@ router.get(
   authenticateFirebase,
   requireInitializedUser,
   requireApprovedSeller,
+  cacheMiddlewares.seller,
   getDashboard
 );
 
@@ -59,6 +61,7 @@ router.get(
   authenticateFirebase,
   requireInitializedUser,
   requireApprovedSeller,
+  cacheMiddlewares.seller,
   getProducts
 );
 router.get(
@@ -66,6 +69,7 @@ router.get(
   authenticateFirebase,
   requireInitializedUser,
   requireApprovedSeller,
+  cacheMiddlewares.seller,
   getProductById
 );
 router.patch(

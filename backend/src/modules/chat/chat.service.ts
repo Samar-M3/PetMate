@@ -17,28 +17,7 @@ import type {
   ReplyToInput,
 } from "../../services/firestore.service.ts";
 import crypto from "node:crypto";
-
-// ---------------------------------------------------------------------------
-// In-memory rate limiter
-// ---------------------------------------------------------------------------
-
-const uploadRateLimits = new Map<string, { count: number; resetAt: number }>();
-
-function checkRateLimit(uid: string): void {
-  const now = Date.now();
-  const entry = uploadRateLimits.get(uid);
-  if (!entry || now > entry.resetAt) {
-    uploadRateLimits.set(uid, { count: 1, resetAt: now + 3600_000 });
-    return;
-  }
-  if (entry.count >= chatConfig.CHAT_MEDIA_UPLOADS_PER_HOUR) {
-    throw new AppError(
-      "Media upload rate limit exceeded. Please try again later.",
-      429,
-    );
-  }
-  entry.count++;
-}
+import { checkRateLimit } from "../../services/redis.service.ts";
 
 // ---------------------------------------------------------------------------
 // verifyParticipant
@@ -144,8 +123,18 @@ export async function generateUploadSignature(
     throw new AppError(`File exceeds maximum size of ${maxMb} MB`, 400);
   }
 
-  // Rate limit
-  checkRateLimit(callerFirebaseUid);
+  // Rate limit (Redis-backed, 60 uploads per hour)
+  const rateLimitResult = await checkRateLimit(
+    `chat:media:upload:${callerFirebaseUid}`,
+    chatConfig.CHAT_MEDIA_UPLOADS_PER_HOUR,
+    3600
+  );
+  if (!rateLimitResult.allowed) {
+    throw new AppError(
+      "Media upload rate limit exceeded. Please try again later.",
+      429,
+    );
+  }
 
   // Build signature params
   const folder = `${chatConfig.CLOUDINARY_CHAT_FOLDER}/${conversationId}`;
@@ -325,6 +314,13 @@ export async function generateDeliveryUrls(
   const folderPrefix = `${chatConfig.CLOUDINARY_CHAT_FOLDER}/${conversationId}/`;
   const urls: Record<string, string> = {};
 
+  // Separate uploads and authenticated to minimize API calls
+  const uploadIds: string[] = [];
+  const authIds: string[] = [];
+  const resourceTypes = new Map<string, "image" | "video">();
+  const isThumbs = new Map<string, boolean>();
+
+  // First pass: categorize all targets
   for (const item of targets) {
     const publicId = typeof item === "string" ? item : item.publicId;
     const kind = typeof item === "object" ? item.kind : undefined;
@@ -338,44 +334,41 @@ export async function generateDeliveryUrls(
     }
 
     const isVideo = kind === "video";
-    const resourceType = isVideo ? "video" : "image";
+    resourceTypes.set(publicId, isVideo ? "video" : "image");
+    isThumbs.set(publicId, isThumb ?? false);
 
-    let deliveryType: "upload" | "authenticated" = "upload";
-    let resource: any = null;
-    try {
-      resource = await cloudinary.api.resource(publicId, {
-        type: "upload",
-        resource_type: resourceType,
-      });
-    } catch {
-      deliveryType = "authenticated";
-      try {
-        resource = await cloudinary.api.resource(publicId, {
-          type: "authenticated",
-          resource_type: resourceType,
-        });
-      } catch {
-        resource = null;
+    // Try upload type first (most common)
+    uploadIds.push(publicId);
+  }
+
+  // Batch fetch all resources at once using Cloudinary's list API
+  // This replaces N individual API calls with 1-2 batch calls
+  const resourceMap = await fetchResourcesBatch(uploadIds);
+
+  for (const publicId of uploadIds) {
+    const resource = resourceMap.get(publicId);
+    const isVideo = resourceTypes.get(publicId) === "video";
+    const isThumb = isThumbs.get(publicId) ?? false;
+
+    if (resource && !resource.error) {
+      // Resource found in upload type
+      if (
+        !(isVideo && isThumb) &&
+        typeof resource.secure_url === "string" &&
+        resource.secure_url.startsWith("https://")
+      ) {
+        urls[publicId] = resource.secure_url;
+        continue;
       }
     }
 
-    if (
-      deliveryType === "upload" &&
-      !(isVideo && isThumb) &&
-      typeof resource?.secure_url === "string" &&
-      resource.secure_url.startsWith("https://")
-    ) {
-      urls[publicId] = resource.secure_url;
-      continue;
-    }
-
+    // Build delivery URL with transformations
     const options: Record<string, any> = {
-      type: deliveryType,
+      type: "upload",
       secure: true,
-      resource_type: resourceType,
+      resource_type: isVideo ? "video" : "image",
       ...(resource?.format ? { format: resource.format } : {}),
       ...(resource?.version ? { version: resource.version } : {}),
-      ...(deliveryType === "authenticated" ? { sign_url: true } : {}),
     };
 
     if (isVideo && isThumb) {
@@ -385,11 +378,56 @@ export async function generateDeliveryUrls(
       ];
     }
 
-    const deliveryUrl = cloudinary.url(publicId, options);
-    urls[publicId] = deliveryUrl;
+    urls[publicId] = cloudinary.url(publicId, options);
   }
 
   return urls;
+}
+
+/**
+ * Batch fetch Cloudinary resources to avoid N+1 API calls
+ * Uses the resources list API which can fetch up to 500 resources at once
+ */
+async function fetchResourcesBatch(publicIds: string[]): Promise<Map<string, any>> {
+  const result = new Map<string, any>();
+
+  try {
+    // Cloudinary's resources API can list by prefix or public_ids
+    // We'll fetch in chunks of 100 (Cloudinary max is 500)
+    const chunkSize = 100;
+    for (let i = 0; i < publicIds.length; i += chunkSize) {
+      const chunk = publicIds.slice(i, i + chunkSize);
+      
+      // Use the resources API with public_ids parameter
+      const response = await cloudinary.api.resources({
+        type: "upload",
+        public_ids: chunk,
+        max_results: chunkSize,
+      });
+
+      for (const resource of response.resources) {
+        result.set(resource.public_id, resource);
+      }
+    }
+  } catch (err) {
+    // If batch fetch fails, fall back to individual fetches
+    console.warn("[ChatService] Batch resource fetch failed, falling back:", err);
+    
+    // Try individual fetches as fallback
+    for (const publicId of publicIds) {
+      try {
+        const resource = await cloudinary.api.resource(publicId, {
+          type: "upload",
+          resource_type: "image", // default, will be overridden
+        });
+        result.set(publicId, resource);
+      } catch {
+        result.set(publicId, { error: true });
+      }
+    }
+  }
+
+  return result;
 }
 
 // ---------------------------------------------------------------------------

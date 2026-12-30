@@ -8,11 +8,12 @@ import {
   requireRole,
   Role,
 } from "../../middleware/auth.middleware.ts";
+import { cacheMiddlewares } from "../../middleware/cache.middleware.ts";
 
 const router = Router();
 
 // Public / User read
-router.get("/", authenticateOptionalFirebase, getEvents);
+router.get("/", authenticateOptionalFirebase, cacheMiddlewares.events, getEvents);
 
 // User actions
 router.post("/:id/bookmark", authenticateFirebase, requireInitializedUser, bookmarkEvent);

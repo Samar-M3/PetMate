@@ -19,6 +19,7 @@ import {
   Role,
 } from "../../middleware/auth.middleware.ts";
 import { handleSingleImageUpload } from "../../middleware/upload.middleware.ts";
+import { cacheMiddlewares } from "../../middleware/cache.middleware.ts";
 
 const router = Router();
 
@@ -28,7 +29,7 @@ router.use(requireRole(Role.PET_OWNER, Role.ADMIN));
 
 router.post("/", createPet);
 router.get("/", getPets);
-router.get("/:id/public", getPublicPet);
+router.get("/:id/public", cacheMiddlewares.publicPetProfile, getPublicPet);
 router.get("/:id", getSinglePet);
 router.put("/:id", updatePet);
 router.patch("/:id", patchPet);

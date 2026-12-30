@@ -22,6 +22,19 @@ export interface EnvironmentConfig {
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL: string;
   RESEND_FROM_NAME: string;
+  // Redis Configuration
+  REDIS_URL?: string;
+  REDIS_HOST?: string;
+  REDIS_PORT?: string;
+  REDIS_PASSWORD?: string;
+  REDIS_DB?: string;
+  REDIS_TLS?: string;
+  REDIS_MAX_RETRIES_PER_REQUEST?: string;
+  REDIS_ENABLE_OFFLINE_QUEUE?: string;
+  REDIS_CONNECT_TIMEOUT?: string;
+  REDIS_COMMAND_TIMEOUT?: string;
+  // Backend URL for Cloudinary notifications
+  BACKEND_URL: string;
 }
 
 const isProd = process.env.NODE_ENV === "production";
@@ -83,6 +96,21 @@ const env: EnvironmentConfig = {
   RESEND_API_KEY: process.env.RESEND_API_KEY?.trim() || undefined,
   RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL?.trim() || "onboarding@resend.dev",
   RESEND_FROM_NAME: process.env.RESEND_FROM_NAME?.trim() || "PetMate",
+
+  // Redis Configuration
+  REDIS_URL: process.env.REDIS_URL?.trim() || undefined,
+  REDIS_HOST: process.env.REDIS_HOST?.trim() || "localhost",
+  REDIS_PORT: process.env.REDIS_PORT?.trim() || "6379",
+  REDIS_PASSWORD: process.env.REDIS_PASSWORD?.trim() || undefined,
+  REDIS_DB: process.env.REDIS_DB?.trim() || "0",
+  REDIS_TLS: process.env.REDIS_TLS?.trim() || "false",
+  REDIS_MAX_RETRIES_PER_REQUEST: process.env.REDIS_MAX_RETRIES_PER_REQUEST?.trim() || "3",
+  REDIS_ENABLE_OFFLINE_QUEUE: process.env.REDIS_ENABLE_OFFLINE_QUEUE?.trim() || "true",
+  REDIS_CONNECT_TIMEOUT: process.env.REDIS_CONNECT_TIMEOUT?.trim() || "10000",
+  REDIS_COMMAND_TIMEOUT: process.env.REDIS_COMMAND_TIMEOUT?.trim() || "5000",
+
+  // Backend URL for Cloudinary notifications
+  BACKEND_URL: process.env.BACKEND_URL?.trim() || "http://localhost:5000",
 };
 
 // Check if credentials are valid non-placeholder values

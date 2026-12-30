@@ -2,6 +2,7 @@ import app from "./app.ts";
 import env from "./config/env.ts";
 import { startRequestExpiryScheduler } from "./modules/matching/matching.expiry.ts";
 import { startSlotExpiryScheduler } from "./modules/slots/slots.expiry.ts";
+import { shutdownRedis } from "./services/redis.service.ts";
 
 const PORT = env.PORT || 5000;
 
@@ -20,16 +21,23 @@ const server = app.listen(PORT, "0.0.0.0", () => {
   console.log(`👉 Uploads API: http://localhost:${PORT}/api/uploads`);
 });
 
-process.on("SIGINT", () => {
-  console.log("Shutting down PetMate backend gracefully...");
+async function gracefulShutdown(signal: string) {
+  console.log(`${signal} received. Shutting down PetMate backend gracefully...`);
+  
+  // Close Redis connection
+  await shutdownRedis();
+  
   server.close(() => {
+    console.log("HTTP server closed.");
     process.exit(0);
   });
-});
 
-process.on("SIGTERM", () => {
-  console.log("PetMate backend terminated.");
-  server.close(() => {
-    process.exit(0);
-  });
-});
+  // Force close after 10 seconds
+  setTimeout(() => {
+    console.error("Could not close connections in time, forcefully shutting down");
+    process.exit(1);
+  }, 10000);
+}
+
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
