@@ -12,15 +12,16 @@ import {
   authenticateAdmin,
   authenticateFirebase,
   requireInitializedUser,
-  requireRole,
   requirePasswordSetupComplete,
+  requireRole,
   Role,
 } from "../../middleware/auth.middleware.ts";
+import { cacheMiddlewares } from "../../middleware/cache.middleware.ts";
 
 const router = Router();
 
 // Public / User read
-router.get("/", getVeterinarians);
+router.get("/", cacheMiddlewares.vets, getVeterinarians);
 router.get("/me", authenticateFirebase, requireInitializedUser, requirePasswordSetupComplete, requireRole(Role.VETERINARIAN), getMyVetProfile);
 router.patch("/:id/slots", authenticateFirebase, requireInitializedUser, requirePasswordSetupComplete, requireRole(Role.VETERINARIAN), updateVetSlots);
 

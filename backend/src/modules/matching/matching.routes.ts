@@ -21,6 +21,7 @@ import {
   requireRole,
   Role,
 } from "../../middleware/auth.middleware.ts";
+import { cacheMiddlewares } from "../../middleware/cache.middleware.ts";
 
 const router = Router();
 
@@ -31,8 +32,8 @@ const matchingAuth = [
 ];
 
 // Deck endpoints (support both /deck and legacy /discover)
-router.get("/deck", matchingAuth, getDeck);
-router.get("/discover", matchingAuth, getDeck);
+router.get("/deck", matchingAuth, cacheMiddlewares.deckFeed, getDeck);
+router.get("/discover", matchingAuth, cacheMiddlewares.deckFeed, getDeck);
 
 // Swipe endpoints
 router.post("/swipes", matchingAuth, postSwipe);
@@ -52,7 +53,7 @@ router.patch("/requests/:id/message", matchingAuth, patchRequestMessage);
 router.get("/connections/all", matchingAuth, getAllConnectionsHandler);
 
 // Matches / Conversations endpoints
-router.get("/matches", matchingAuth, getMatches);
+router.get("/matches", matchingAuth, cacheMiddlewares.default, getMatches);
 router.get("/matches/:id/chat", matchingAuth, getMatchChatHandler);
 router.post("/matches/:id/unmatch", matchingAuth, unmatchHandler);
 

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/services/storage_service.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/widgets/empty_state.dart';
 import '../../domain/entities/discovery_pet.dart';
 import 'pet_profile_card.dart';
 
@@ -32,10 +33,6 @@ class SwipeableCardDeck extends ConsumerStatefulWidget {
 
 class SwipeableCardDeckState extends ConsumerState<SwipeableCardDeck>
     with SingleTickerProviderStateMixin {
-  static const Color _deepTeal = Color(0xFF0F5C57);
-  static const Color _sageGreen = Color(0xFFE8F0EA);
-  static const Color _warmCream = Color(0xFFFAF7F0);
-  static const Color _softCoral = Color(0xFFFF8A65);
   static const Color _darkText = Color(0xFF293A37);
 
   late AnimationController _animController;
@@ -426,131 +423,17 @@ class SwipeableCardDeckState extends ConsumerState<SwipeableCardDeck>
   }
 
   Widget _buildEmptyDeckState() {
-    return Center(
-      child: SingleChildScrollView(
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 36),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: const Color(0xFFE0E8E2)),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF1A2926).withValues(alpha: 0.06),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 96,
-                height: 96,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Container(
-                      width: 96,
-                      height: 96,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _sageGreen,
-                      ),
-                    ),
-                    Container(
-                      width: 68,
-                      height: 68,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _deepTeal.withValues(alpha: 0.12),
-                      ),
-                      child: const Icon(
-                        Icons.pets_rounded,
-                        size: 34,
-                        color: _deepTeal,
-                      ),
-                    ),
-                    const Positioned(
-                      top: 12,
-                      right: 12,
-                      child: Icon(
-                        Icons.auto_awesome,
-                        size: 18,
-                        color: _softCoral,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                'You\'re all caught up',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                  color: _darkText,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Check back soon for new companions nearby, or refresh to see pets you may have missed.',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.5,
-                  color: Color(0xFF6B7B76),
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 28),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _deepTeal,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 13,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  elevation: 0,
-                ),
-                onPressed: widget.onReset,
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text(
-                  'Refresh Feed',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: _warmCream,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'New profiles are added daily',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: _deepTeal,
-                  ),
-                ),
-              ),
-            ],
-          ),
+    return EmptyState.noMatches(
+      title: 'You\'re all caught up',
+      message: 'Check back soon for new companions nearby, or refresh to see pets you may have missed.',
+      actions: [
+        EmptyStateAction(
+          label: 'Refresh Feed',
+          icon: Icons.refresh_rounded,
+          onPressed: widget.onReset,
+          style: EmptyStateActionStyle.primary,
         ),
-      ),
+      ],
     );
   }
 }

@@ -45,6 +45,7 @@ import {
   parseUpdateCartItemBody,
   parseWishlistBody,
 } from "./shop.validation.ts";
+import { setPaginationHeaders } from "../../utils/pagination.ts";
 
 type Handler = (req: AuthenticatedRequest, res: Response, next: NextFunction) => Promise<void>;
 const handle = (action: Handler): Handler => async (req, res, next) => {
@@ -81,6 +82,16 @@ export const category = handle(async (req, res) => {
 
 export const products = handle(async (req, res) => {
   const data = await listProducts(parseProductListQuery(req.query as Record<string, unknown>));
+  // Convert shop service response to pagination format
+  const paginationData = {
+    page: data.page,
+    limit: data.limit,
+    total: data.total,
+    totalPages: data.totalPages,
+    hasMore: data.page < data.totalPages,
+    nextCursor: data.page < data.totalPages ? String(data.page + 1) : undefined,
+  };
+  setPaginationHeaders(res, paginationData);
   sendSuccess(res, { data });
 });
 

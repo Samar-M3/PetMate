@@ -13,6 +13,7 @@ import type {
   RegisterSellerInput,
   CreateProductInput,
 } from "./sellers.validation.ts";
+import { getOrSetCache, deleteCache, CacheKeys, CacheTTL, CacheInvalidation } from "../../services/redis.service.ts";
 
 export function slugify(text: string): string {
   return text
@@ -305,11 +306,6 @@ export const forgotPassword = async (email: string) => {
 export const getSellerDashboardStats = async (userId: string) => {
   const store = await prisma.store.findUnique({
     where: { userId },
-    include: {
-      products: {
-        select: { id: true, name: true, status: true, availableStock: true, basePrice: true },
-      },
-    },
   });
 
   if (!store) {
@@ -320,33 +316,52 @@ export const getSellerDashboardStats = async (userId: string) => {
     throw new AppError("Seller account is not approved yet", 403);
   }
 
-  const sellerOrders = await prisma.sellerOrder.findMany({
-    where: { storeId: store.id },
-    select: { subtotal: true, orderStatus: true },
-  });
+  return getOrSetCache(
+    CacheKeys.sellerDashboard(store.id),
+    async () => {
+      const storeWithProducts = await prisma.store.findUnique({
+        where: { userId },
+        include: {
+          products: {
+            select: { id: true, name: true, status: true, availableStock: true, basePrice: true },
+          },
+        },
+      });
 
-  const totalOrders = sellerOrders.length;
-  const totalRevenueNpr = sellerOrders
-    .filter((so) => so.orderStatus !== OrderStatus.CANCELLED)
-    .reduce((sum, so) => sum + Number(so.subtotal), 0);
+      if (!storeWithProducts) {
+        throw new AppError("Store not found", 404);
+      }
 
-  return {
-    store: {
-      id: store.id,
-      name: store.name,
-      slug: store.slug,
-      status: store.status,
-      businessType: store.businessType,
-      city: store.city,
-      province: store.province,
+      const sellerOrders = await prisma.sellerOrder.findMany({
+        where: { storeId: storeWithProducts.id },
+        select: { subtotal: true, orderStatus: true },
+      });
+
+      const totalOrders = sellerOrders.length;
+      const totalRevenueNpr = sellerOrders
+        .filter((so) => so.orderStatus !== OrderStatus.CANCELLED)
+        .reduce((sum, so) => sum + Number(so.subtotal), 0);
+
+      return {
+        store: {
+          id: storeWithProducts.id,
+          name: storeWithProducts.name,
+          slug: storeWithProducts.slug,
+          status: storeWithProducts.status,
+          businessType: storeWithProducts.businessType,
+          city: storeWithProducts.city,
+          province: storeWithProducts.province,
+        },
+        totalProducts: storeWithProducts.products.length,
+        activeProducts: storeWithProducts.products.filter((p) => p.status === "ACTIVE").length,
+        outOfStockProducts: storeWithProducts.products.filter((p) => p.status === "OUT_OF_STOCK" || p.availableStock <= 0).length,
+        totalOrders,
+        totalRevenueNpr,
+        products: storeWithProducts.products.slice(0, 5),
+      };
     },
-    totalProducts: store.products.length,
-    activeProducts: store.products.filter((p) => p.status === "ACTIVE").length,
-    outOfStockProducts: store.products.filter((p) => p.status === "OUT_OF_STOCK" || p.availableStock <= 0).length,
-    totalOrders,
-    totalRevenueNpr,
-    products: store.products.slice(0, 5),
-  };
+    CacheTTL.SELLER_DATA
+  );
 };
 
 export const createSellerProduct = async (
@@ -463,8 +478,11 @@ export const createSellerProduct = async (
     },
   });
 
+  // Invalidate product-related caches
+  await CacheInvalidation.onProductChange(product.id, store.id);
+
   return product;
-};
+}
 
 export const getSellerProducts = async (userId: string) => {
   const store = await prisma.store.findUnique({
@@ -586,8 +604,11 @@ export const updateSellerProduct = async (
     },
   });
 
+  // Invalidate product-related caches
+  await CacheInvalidation.onProductChange(productId, store.id);
+
   return updated;
-};
+}
 
 export const deleteSellerProduct = async (userId: string, productId: string) => {
   const store = await prisma.store.findUnique({ where: { userId } });
@@ -611,6 +632,9 @@ export const deleteSellerProduct = async (userId: string, productId: string) => 
   // Delete product images first, then product
   await prisma.productImage.deleteMany({ where: { productId } });
   await prisma.product.delete({ where: { id: productId } });
+
+  // Invalidate product-related caches
+  await CacheInvalidation.onProductChange(productId, store.id);
 
   return { message: "Product deleted successfully" };
 };
@@ -643,6 +667,9 @@ export const updateSellerProductStock = async (
     },
   });
 
+  // Invalidate product-related caches
+  await CacheInvalidation.onProductChange(productId, store.id);
+
   return updated;
 };
 
@@ -665,6 +692,9 @@ export const toggleSellerProductStatus = async (
     where: { id: productId },
     data: { status: nextStatus as any },
   });
+
+  // Invalidate product-related caches
+  await CacheInvalidation.onProductChange(productId, store.id);
 
   return updated;
 };

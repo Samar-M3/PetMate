@@ -6,6 +6,7 @@ import {
   PetProfileStatus,
   PetPurpose,
 } from "../../generated/prisma/client.ts";
+import { getOrSetCache, CacheKeys, CacheTTL, CacheInvalidation } from "../../services/redis.service.ts";
 
 /**
  * Computed matchability rule used by every mating results query:
@@ -143,227 +144,237 @@ export const getDeckFeed = async ({
   ageMax,
   area,
 }: DeckFeedParams) => {
-  // 1. Parallel fetch acting pet and all exclusion queries (Task F: eliminate sequential awaits)
-  const cooldownThreshold = new Date(
-    Date.now() - matchingConfig.PASS_COOLDOWN_DAYS * 24 * 60 * 60 * 1000
-  );
+  // Create cache key based on filter parameters (excluding user-specific exclusions)
+  const filterHash = Buffer.from(
+    JSON.stringify({ species, breed, ageMin, ageMax, area, cursor, limit })
+  ).toString("base64").slice(0, 32);
 
-  const [actingPet, petSwipes, relatedRequests, existingMatches] = await Promise.all([
-    prisma.pet.findFirst({
-      where: { id: actingPetId, userId },
-      include: { user: true },
-    }),
-    prisma.petSwipe.findMany({
-      where: {
-        swiperPetId: actingPetId,
-        OR: [
-          { action: SwipeAction.LIKE },
-          { action: SwipeAction.PASS, createdAt: { gte: cooldownThreshold } },
-        ],
-      },
-      select: { targetPetId: true },
-    }),
-    prisma.connectionRequest.findMany({
-      where: {
-        OR: [
-          { senderPetId: actingPetId },
-          {
-            receiverPetId: actingPetId,
-            status: {
-              in: [
-                RequestStatus.ACCEPTED,
-                RequestStatus.DECLINED,
-                RequestStatus.REJECTED,
-              ],
-            },
+  // Use getOrSetCache with a short TTL for personalized feed
+  // Note: We cache the raw candidate pets query, then apply user-specific exclusions
+  return getOrSetCache(
+    CacheKeys.deckFeed(userId, actingPetId, filterHash),
+    async () => {
+      // 1. Parallel fetch acting pet and all exclusion queries (Task F: eliminate sequential awaits)
+      const cooldownThreshold = new Date(
+        Date.now() - matchingConfig.PASS_COOLDOWN_DAYS * 24 * 60 * 60 * 1000
+      );
+
+      const [actingPet, petSwipes, relatedRequests, existingMatches] = await Promise.all([
+        prisma.pet.findFirst({
+          where: { id: actingPetId, userId },
+          include: { user: true },
+        }),
+        prisma.petSwipe.findMany({
+          where: {
+            swiperPetId: actingPetId,
+            OR: [
+              { action: SwipeAction.LIKE },
+              { action: SwipeAction.PASS, createdAt: { gte: cooldownThreshold } },
+            ],
           },
-        ],
-      },
-      select: { senderPetId: true, receiverPetId: true },
-    }),
-    prisma.match.findMany({
-      where: {
-        OR: [{ petAId: actingPetId }, { petBId: actingPetId }],
-      },
-      select: { petAId: true, petBId: true },
-    }),
-  ]);
-
-  if (!actingPet) {
-    throw new AppError("Acting pet not found or unauthorized", 404);
-  }
-
-  if (!actingPet.user.isActive) {
-    throw new AppError("Your account is suspended or inactive", 403);
-  }
-
-  const excludedPetIds = new Set<string>();
-  excludedPetIds.add(actingPetId);
-
-  for (const s of petSwipes) {
-    excludedPetIds.add(s.targetPetId);
-  }
-  for (const req of relatedRequests) {
-    if (req.senderPetId !== actingPetId) excludedPetIds.add(req.senderPetId);
-    if (req.receiverPetId !== actingPetId) excludedPetIds.add(req.receiverPetId);
-  }
-  for (const m of existingMatches) {
-    if (m.petAId !== actingPetId) excludedPetIds.add(m.petAId);
-    if (m.petBId !== actingPetId) excludedPetIds.add(m.petBId);
-  }
-
-  const allExcludedPetIds = Array.from(excludedPetIds);
-
-  // 4. Age filtering
-  const now = new Date();
-  let dobCondition: any = undefined;
-  if (ageMin !== undefined || ageMax !== undefined) {
-    dobCondition = {};
-    if (ageMax !== undefined) {
-      // e.g. age <= 5 means born after (now - 5 years)
-      const minDob = new Date(now.getFullYear() - ageMax - 1, now.getMonth(), now.getDate());
-      dobCondition.gte = minDob;
-    }
-    if (ageMin !== undefined) {
-      // e.g. age >= 2 means born before (now - 2 years)
-      const maxDob = new Date(now.getFullYear() - ageMin, now.getMonth(), now.getDate());
-      dobCondition.lte = maxDob;
-    }
-  }
-
-  const effectiveLimit = Math.min(Math.max(limit, 1), 50);
-
-  // 5. Query Candidate Pets (Shows ALL pets regardless of species or gender)
-  const candidatePets = await prisma.pet.findMany({
-    where: {
-      // Not belonging to same owner
-      userId: { not: userId },
-      // Candidate owner is active and not suspended, and no block exists
-      user: {
-        isActive: true,
-        blocksGiven: { none: { blockedId: userId } },
-        blocksReceived: { none: { blockerId: userId } },
-        ...(area
-          ? {
-              profile: {
-                area: { contains: area, mode: "insensitive" },
+          select: { targetPetId: true },
+        }),
+        prisma.connectionRequest.findMany({
+          where: {
+            OR: [
+              { senderPetId: actingPetId },
+              {
+                receiverPetId: actingPetId,
+                status: {
+                  in: [
+                    RequestStatus.ACCEPTED,
+                    RequestStatus.DECLINED,
+                    RequestStatus.REJECTED,
+                  ],
+                },
               },
-            }
-          : {}),
-      },
-      // Exclude all ineligible pets
-      id: { notIn: allExcludedPetIds },
-      // Optional Species filter (only if explicitly provided by caller)
-      ...(species ? { animalType: { contains: species, mode: "insensitive" } } : {}),
-      // Optional Breed filter
-      ...(breed ? { breed: { contains: breed, mode: "insensitive" } } : {}),
-      // Optional Age filter
-      ...(dobCondition ? { dateOfBirth: dobCondition } : {}),
-      // Candidate pet must have a name and at least one photo (active status does not restrict discoverability)
-      name: { not: "" },
-      OR: [
-        { imageUrl: { not: null } },
-        { profilePictureUrl: { not: null } },
-        { images: { some: {} } },
-      ],
-    },
-    take: effectiveLimit + 1,
-    ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: {
-      id: true,
-      name: true,
-      animalType: true,
-      species: true,
-      speciesOther: true,
-      breed: true,
-      gender: true,
-      dateOfBirth: true,
-      color: true,
-      colorCoat: true,
-      personality: true,
-      temperament: true,
-      purpose: true,
-      isNeutered: true,
-      weightKg: true,
-      sizeCategory: true,
-      vaccinationStatus: true,
-      vaccinationLevel: true,
-      rabiesVaccineDate: true,
-      bio: true,
-      city: true,
-      district: true,
-      description: true,
-      imageUrl: true,
-      profilePictureUrl: true,
-      createdAt: true,
-      images: {
-        orderBy: [{ position: "asc" }, { createdAt: "asc" }],
-        select: {
-          id: true,
-          imageUrl: true,
-          isMain: true,
-          isPrimary: true,
-        },
-      },
-      user: {
-        select: {
-          id: true,
-          profile: {
-            select: {
-              fullName: true,
-              profilePictureUrl: true,
-              imageUrl: true,
-              area: true,
-              location: true,
-            },
+            ],
           },
-        },
-      },
-    },
-  });
+          select: { senderPetId: true, receiverPetId: true },
+        }),
+        prisma.match.findMany({
+          where: {
+            OR: [{ petAId: actingPetId }, { petBId: actingPetId }],
+          },
+          select: { petAId: true, petBId: true },
+        }),
+      ]);
 
-  let nextCursor: string | null = null;
-  if (candidatePets.length > effectiveLimit) {
-    const extraItem = candidatePets.pop()!;
-    nextCursor = extraItem.id;
-  }
+      if (!actingPet) {
+        throw new AppError("Acting pet not found or unauthorized", 404);
+      }
 
-  // 7. Format safe public fields ONLY (never return owner contact details or email/phone/UID)
-  const items = candidatePets.map((p) => {
-    const profile = p.user.profile;
-    const mainGalleryImage =
-      p.images?.find((img) => img.isMain && img.imageUrl?.trim())?.imageUrl ||
-      p.images?.find((img) => img.imageUrl?.trim())?.imageUrl ||
-      "";
-    const effectiveImageUrl =
-      p.imageUrl?.trim() || p.profilePictureUrl?.trim() || mainGalleryImage || "";
-    const allPhotos: string[] = [];
-    if (effectiveImageUrl) allPhotos.push(effectiveImageUrl);
-    if (p.images && p.images.length > 0) {
-      for (const img of p.images) {
-        const trimmed = img.imageUrl?.trim();
-        if (trimmed && !allPhotos.includes(trimmed)) {
-          allPhotos.push(trimmed);
+      if (!actingPet.user.isActive) {
+        throw new AppError("Your account is suspended or inactive", 403);
+      }
+
+      const excludedPetIds = new Set<string>();
+      excludedPetIds.add(actingPetId);
+
+      for (const s of petSwipes) {
+        excludedPetIds.add(s.targetPetId);
+      }
+      for (const req of relatedRequests) {
+        if (req.senderPetId !== actingPetId) excludedPetIds.add(req.senderPetId);
+        if (req.receiverPetId !== actingPetId) excludedPetIds.add(req.receiverPetId);
+      }
+      for (const m of existingMatches) {
+        if (m.petAId !== actingPetId) excludedPetIds.add(m.petAId);
+        if (m.petBId !== actingPetId) excludedPetIds.add(m.petBId);
+      }
+
+      const allExcludedPetIds = Array.from(excludedPetIds);
+
+      // 4. Age filtering
+      const now = new Date();
+      let dobCondition: any = undefined;
+      if (ageMin !== undefined || ageMax !== undefined) {
+        dobCondition = {};
+        if (ageMax !== undefined) {
+          // e.g. age <= 5 means born after (now - 5 years)
+          const minDob = new Date(now.getFullYear() - ageMax - 1, now.getMonth(), now.getDate());
+          dobCondition.gte = minDob;
+        }
+        if (ageMin !== undefined) {
+          // e.g. age >= 2 means born before (now - 2 years)
+          const maxDob = new Date(now.getFullYear() - ageMin, now.getMonth(), now.getDate());
+          dobCondition.lte = maxDob;
         }
       }
-    }
 
-    const areaString =
-      [p.city, p.district].filter(Boolean).join(", ") ||
-      [profile?.area, profile?.location].filter(Boolean).join(", ") ||
-      "Kathmandu, Nepal";
+      const effectiveLimit = Math.min(Math.max(limit, 1), 50);
 
-    const resolvedVaccinationStatus =
-      p.vaccinationStatus?.trim() ||
-      (p.vaccinationLevel === "FULL"
-        ? "Fully Vaccinated"
-        : p.vaccinationLevel === "PARTIAL"
-          ? "Partially Vaccinated"
-          : null);
+      // 5. Query Candidate Pets (Shows ALL pets regardless of species or gender)
+      const candidatePets = await prisma.pet.findMany({
+        where: {
+          // Not belonging to same owner
+          userId: { not: userId },
+          // Candidate owner is active and not suspended, and no block exists
+          user: {
+            isActive: true,
+            blocksGiven: { none: { blockedId: userId } },
+            blocksReceived: { none: { blockerId: userId } },
+            ...(area
+              ? {
+                  profile: {
+                    area: { contains: area, mode: "insensitive" },
+                  },
+                }
+              : {}),
+          },
+          // Exclude all ineligible pets
+          id: { notIn: allExcludedPetIds },
+          // Optional Species filter (only if explicitly provided by caller)
+          ...(species ? { animalType: { contains: species, mode: "insensitive" } } : {}),
+          // Optional Breed filter
+          ...(breed ? { breed: { contains: breed, mode: "insensitive" } } : {}),
+          // Optional Age filter
+          ...(dobCondition ? { dateOfBirth: dobCondition } : {}),
+          // Candidate pet must have a name and at least one photo (active status does not restrict discoverability)
+          name: { not: "" },
+          OR: [
+            { imageUrl: { not: null } },
+            { profilePictureUrl: { not: null } },
+            { images: { some: {} } },
+          ],
+        },
+        take: effectiveLimit + 1,
+        ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          name: true,
+          animalType: true,
+          species: true,
+          speciesOther: true,
+          breed: true,
+          gender: true,
+          dateOfBirth: true,
+          color: true,
+          colorCoat: true,
+          personality: true,
+          temperament: true,
+          purpose: true,
+          isNeutered: true,
+          weightKg: true,
+          sizeCategory: true,
+          vaccinationStatus: true,
+          vaccinationLevel: true,
+          rabiesVaccineDate: true,
+          bio: true,
+          city: true,
+          district: true,
+          description: true,
+          imageUrl: true,
+          profilePictureUrl: true,
+          createdAt: true,
+          images: {
+            orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              imageUrl: true,
+              isMain: true,
+              isPrimary: true,
+            },
+          },
+          user: {
+            select: {
+              id: true,
+              profile: {
+                select: {
+                  fullName: true,
+                  profilePictureUrl: true,
+                  imageUrl: true,
+                  area: true,
+                  location: true,
+                },
+              },
+            },
+          },
+        },
+      });
 
-    const combinedPersonality = Array.from(
-      new Set([
+      let nextCursor: string | null = null;
+      if (candidatePets.length > effectiveLimit) {
+        const extraItem = candidatePets.pop()!;
+        nextCursor = extraItem.id;
+      }
+
+      // 7. Format safe public fields ONLY (never return owner contact details or email/phone/UID)
+      const items = candidatePets.map((p) => {
+        const profile = p.user.profile;
+        const mainGalleryImage =
+          p.images?.find((img) => img.isMain && img.imageUrl?.trim())?.imageUrl ||
+          p.images?.find((img) => img.imageUrl?.trim())?.imageUrl ||
+          "";
+        const effectiveImageUrl =
+          p.imageUrl?.trim() || p.profilePictureUrl?.trim() || mainGalleryImage || "";
+        const allPhotos: string[] = [];
+        if (effectiveImageUrl) allPhotos.push(effectiveImageUrl);
+        if (p.images && p.images.length > 0) {
+          for (const img of p.images) {
+            const trimmed = img.imageUrl?.trim();
+            if (trimmed && !allPhotos.includes(trimmed)) {
+              allPhotos.push(trimmed);
+            }
+          }
+        }
+
+        const areaString =
+          [p.city, p.district].filter(Boolean).join(", ") ||
+          [profile?.area, profile?.location].filter(Boolean).join(", ") ||
+          "Kathmandu, Nepal";
+
+        const resolvedVaccinationStatus =
+          p.vaccinationStatus?.trim() ||
+          (p.vaccinationLevel === "FULL"
+            ? "Fully Vaccinated"
+            : p.vaccinationLevel === "PARTIAL"
+              ? "Partially Vaccinated"
+              : null);
+
+        const combinedPersonality = Array.from(
+          new Set([
         ...(p.personality || []).map((t) => t.trim()).filter(Boolean),
         ...(p.temperament || []).map((t) => t.trim()).filter(Boolean),
       ])
@@ -416,6 +427,9 @@ export const getDeckFeed = async ({
     nextCursor,
     hasMore: Boolean(nextCursor),
   };
+    },
+    CacheTTL.DECK_FEED
+  );
 };
 
 export interface RecordSwipeParams {
@@ -723,6 +737,9 @@ export const recordSwipe = async ({
     });
   }
 
+  // Invalidate deck feed cache for the user who swiped
+  await CacheInvalidation.onSwipeOrMatch(userId, petId);
+
   return result;
 };
 
@@ -769,6 +786,9 @@ export const undoLastPassSwipe = async ({
     where: { id: latestSwipe.id },
   });
 
+  // Invalidate deck feed cache for the user who undid the swipe
+  await CacheInvalidation.onSwipeOrMatch(userId, petId);
+
   return {
     success: true,
     message: "Last PASS swipe undone successfully",
@@ -793,6 +813,9 @@ export const resetPassSwipes = async ({
       action: SwipeAction.PASS,
     },
   });
+
+  // Invalidate deck feed cache for the user who reset swipes
+  await CacheInvalidation.onSwipeOrMatch(userId, petId);
 
   return {
     success: true,
@@ -1032,6 +1055,10 @@ export const acceptConnectionRequest = async (
     }
   }
 
+  // Invalidate cache for both users involved in the match
+  await CacheInvalidation.onRequestChange(existing.receiverUserId);
+  await CacheInvalidation.onRequestChange(existing.senderUserId);
+
   return result;
 };
 
@@ -1079,6 +1106,10 @@ export const rejectConnectionRequest = async (
     throw new AppError("Request has already been responded to", 409);
   }
 
+  // Invalidate cache for both users involved in the request
+  await CacheInvalidation.onRequestChange(existing.receiverUserId);
+  await CacheInvalidation.onRequestChange(existing.senderUserId);
+
   return {
     requestId,
     status: "DECLINED",
@@ -1086,102 +1117,108 @@ export const rejectConnectionRequest = async (
 };
 
 export const getUserMatches = async (userId: string) => {
-  // Parallel fetch matches and user blocks directly via pet owner relations (Task F: eliminate sequential awaits)
-  const [matches, userBlocks] = await Promise.all([
-    prisma.match.findMany({
-      where: {
-        status: MatchStatus.ACTIVE,
-        OR: [
-          { petA: { userId } },
-          { petB: { userId } },
-        ],
-      },
-      include: {
-        petA: {
-          include: {
-            user: { include: { profile: true } },
-            images: { where: { isMain: true } },
+  return getOrSetCache(
+    CacheKeys.userMatches(userId),
+    async () => {
+      // Parallel fetch matches and user blocks directly via pet owner relations (Task F: eliminate sequential awaits)
+      const [matches, userBlocks] = await Promise.all([
+        prisma.match.findMany({
+          where: {
+            status: MatchStatus.ACTIVE,
+            OR: [
+              { petA: { userId } },
+              { petB: { userId } },
+            ],
           },
-        },
-        petB: {
           include: {
-            user: { include: { profile: true } },
-            images: { where: { isMain: true } },
+            petA: {
+              include: {
+                user: { include: { profile: true } },
+                images: { where: { isMain: true } },
+              },
+            },
+            petB: {
+              include: {
+                user: { include: { profile: true } },
+                images: { where: { isMain: true } },
+              },
+            },
           },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.userBlock.findMany({
-      where: {
-        OR: [{ blockerId: userId }, { blockedId: userId }],
-      },
-      select: { blockerId: true, blockedId: true },
-    }),
-  ]);
+          orderBy: { createdAt: "desc" },
+        }),
+        prisma.userBlock.findMany({
+          where: {
+            OR: [{ blockerId: userId }, { blockedId: userId }],
+          },
+          select: { blockerId: true, blockedId: true },
+        }),
+      ]);
 
-  if (matches.length === 0) return [];
+      if (matches.length === 0) return [];
 
-  const blockedUserIds = new Set<string>();
-  for (const b of userBlocks) {
-    if (b.blockerId === userId) blockedUserIds.add(b.blockedId);
-    if (b.blockedId === userId) blockedUserIds.add(b.blockerId);
-  }
+      const blockedUserIds = new Set<string>();
+      for (const b of userBlocks) {
+        if (b.blockerId === userId) blockedUserIds.add(b.blockedId);
+        if (b.blockedId === userId) blockedUserIds.add(b.blockerId);
+      }
 
-  const activeMatches = matches.filter((m) => {
-    const isPetAOwner = m.petA.userId === userId;
-    const otherOwnerId = isPetAOwner ? m.petB.userId : m.petA.userId;
-    return !blockedUserIds.has(otherOwnerId);
-  });
+      const activeMatches = matches.filter((m) => {
+        const isPetAOwner = m.petA.userId === userId;
+        const otherOwnerId = isPetAOwner ? m.petB.userId : m.petA.userId;
+        return !blockedUserIds.has(otherOwnerId);
+      });
 
-  return activeMatches.map((m) => {
-    const isPetAOwner = m.petA.userId === userId;
-    const myPet = isPetAOwner ? m.petA : m.petB;
-    const otherPet = isPetAOwner ? m.petB : m.petA;
-    const otherOwner = otherPet.user;
-    const otherProfile = otherOwner.profile;
+      return activeMatches.map((m) => {
+        const isPetAOwner = m.petA.userId === userId;
+        const myPet = isPetAOwner ? m.petA : m.petB;
+        const otherPet = isPetAOwner ? m.petB : m.petA;
+        const otherOwner = otherPet.user;
+        const otherProfile = otherOwner.profile;
 
-    const otherPetPhoto =
-      otherPet.imageUrl ||
-      otherPet.profilePictureUrl ||
-      (otherPet.images?.[0]?.imageUrl ?? null);
+        const otherPetPhoto =
+          otherPet.imageUrl ||
+          otherPet.profilePictureUrl ||
+          (otherPet.images?.[0]?.imageUrl ?? null);
 
-    const otherOwnerPhoto =
-      otherProfile?.imageUrl ||
-      (otherProfile?.profilePictureUrl ?? null);
+        const otherOwnerPhoto =
+          otherProfile?.imageUrl ||
+          (otherProfile?.profilePictureUrl ?? null);
 
-    const myPetPhoto =
-      myPet.imageUrl ||
-      myPet.profilePictureUrl ||
-      (myPet.images?.[0]?.imageUrl ?? null);
+        const myPetPhoto =
+          myPet.imageUrl ||
+          myPet.profilePictureUrl ||
+          (myPet.images?.[0]?.imageUrl ?? null);
 
-    return {
-      matchId: m.id,
-      matchedAt: m.createdAt,
-      myPet: {
-        id: myPet.id,
-        name: myPet.name,
-        imageUrl: myPetPhoto,
-      },
-      otherPet: {
-        id: otherPet.id,
-        name: otherPet.name,
-        breed: otherPet.breed,
-        species: otherPet.animalType,
-        imageUrl: otherPetPhoto,
-      },
-      otherOwner: {
-        id: otherOwner.id,
-        name:
-          otherProfile?.fullName ||
-          (otherOwner.email ? otherOwner.email.split("@")[0] : "Pet Owner"),
-        imageUrl: otherOwnerPhoto,
-        location: otherProfile?.location || otherProfile?.area || "Nearby",
-      },
-      lastMessage: "🐾 It's a match! Say hello 👋",
-      lastMessageTime: m.createdAt,
-    };
-  });
+        return {
+          matchId: m.id,
+          matchedAt: m.createdAt,
+          myPet: {
+            id: myPet.id,
+            name: myPet.name,
+            imageUrl: myPetPhoto,
+          },
+          otherPet: {
+            id: otherPet.id,
+            name: otherPet.name,
+            breed: otherPet.breed,
+            species: otherPet.animalType,
+            imageUrl: otherPetPhoto,
+          },
+          otherOwner: {
+            id: otherOwner.id,
+            name:
+              otherProfile?.fullName ||
+              (otherOwner.email ? otherOwner.email.split("@")[0] : "Pet Owner"),
+            imageUrl: otherOwnerPhoto,
+            location: otherProfile?.location || otherProfile?.area || "Nearby",
+          },
+          lastMessage: "🐾 It's a match! Say hello 👋",
+          lastMessageTime: m.createdAt,
+        };
+      });
+    },
+    CacheTTL.DEFAULT
+  );
 };
 
 export const getMatchChat = async (userId: string, matchId: string) => {
@@ -1550,6 +1587,10 @@ export const cancelConnectionRequest = async (
       cancelledAt: new Date(),
     },
   });
+
+  // Invalidate cache for both users involved in the request
+  await CacheInvalidation.onRequestChange(existing.receiverUserId);
+  await CacheInvalidation.onRequestChange(existing.senderUserId);
 
   return {
     requestId,

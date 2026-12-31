@@ -19,6 +19,8 @@ import {
 } from "./matching.service.ts";
 import { sendSuccess } from "../../utils/apiResponse.ts";
 import { AppError } from "../../middleware/errorHandler.ts";
+import { setPaginationHeaders } from "../../utils/pagination.ts";
+import type { CursorPaginatedResult } from "../../utils/pagination.ts";
 
 export const getDeck = async (
   req: AuthenticatedRequest,
@@ -36,7 +38,7 @@ export const getDeck = async (
     }
 
     const cursor = (req.query.cursor as string) || undefined;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 20), 50);
     const species = (req.query.species as string) || (req.query.animalType as string) || undefined;
     const breed = (req.query.breed as string) || undefined;
     const area = (req.query.area as string) || undefined;
@@ -54,6 +56,9 @@ export const getDeck = async (
       ageMax,
       area,
     });
+
+    // Set pagination headers for cursor-based pagination
+    setPaginationHeaders(res, result as unknown as CursorPaginatedResult<any>);
 
     sendSuccess(res, {
       statusCode: 200,
@@ -188,13 +193,15 @@ export const getIncoming = async (
     }
 
     const cursor = (req.query.cursor as string) || undefined;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 20), 50);
 
     const result = await getIncomingRequests({
       userId: req.user.id,
       cursor,
       limit,
     });
+
+    setPaginationHeaders(res, result as unknown as CursorPaginatedResult<any>);
 
     sendSuccess(res, {
       statusCode: 200,
@@ -347,13 +354,15 @@ export const getOutgoing = async (
     }
 
     const cursor = (req.query.cursor as string) || undefined;
-    const limit = parseInt(req.query.limit as string) || 50;
+    const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 50), 100);
 
     const result = await getOutgoingRequests({
       userId: req.user.id,
       cursor,
       limit,
     });
+
+    setPaginationHeaders(res, result as unknown as CursorPaginatedResult<any>);
 
     sendSuccess(res, {
       statusCode: 200,

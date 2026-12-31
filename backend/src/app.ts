@@ -19,10 +19,16 @@ import ownersRoutes from "./modules/owners/owners.routes.ts";
 import meetupRoutes from "./modules/meetups/meetup.routes.ts";
 import { errorHandler, AppError } from "./middleware/errorHandler.ts";
 import { sendSuccess } from "./utils/apiResponse.ts";
+import { redisHealthCheck, shutdownRedis } from "./services/redis.service.ts";
+import { compressionMiddleware } from "./middleware/compression.middleware.ts";
 
 import prisma, { queryContext, type RequestQueryContext } from "./config/db.ts";
 
 const app = express();
+
+// Apply compression middleware early (before other middleware)
+// Uses Brotli when available, falls back to gzip
+app.use(compressionMiddleware.api);
 
 app.use(
   cors({
@@ -66,14 +72,25 @@ const healthHandler = async (req: Request, res: Response) => {
     dbStatus = `DOWN: ${err.message}`;
   }
 
+  // Redis Health Check
+  const redisHealth = await redisHealthCheck();
+
+  const overallStatus = dbStatus === "UP" && redisHealth.status !== "DOWN" ? "UP" : "DEGRADED";
+
   sendSuccess(res, {
     message: "PetMate Backend API is running healthy",
     data: {
-      status: dbStatus === "UP" ? "UP" : "DEGRADED",
+      status: overallStatus,
       auth: "Firebase Authentication",
       database: "PostgreSQL",
       dbStatus,
       dbLatencyMs: `${dbLatencyMs}ms`,
+      redis: {
+        status: redisHealth.status,
+        connected: redisHealth.connected,
+        latencyMs: redisHealth.latencyMs,
+        details: redisHealth.details,
+      },
       timestamp: new Date().toISOString(),
     },
   });

@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/storage_service.dart';
+import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/skeleton_loader.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/models/shop_models.dart';
 import '../providers/shop_providers.dart';
@@ -638,91 +640,30 @@ class _ShopListingPageState extends ConsumerState<ShopListingPage> {
   }
 
   Widget _buildProductGrid(ShopListingState state) {
+    // Skeleton loader while initially loading
     if (state.isLoading && state.items.isEmpty) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.primary),
+      return SkeletonShapes.grid(
+        crossAxisCount: _getCrossAxisCount(MediaQuery.of(context).size.width),
+        itemCount: 6,
+        aspectRatio: 0.58,
+        spacing: 12,
       );
     }
 
+    // Error state with retry
     if (state.error != null && state.items.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.cloud_off_rounded,
-                size: 48,
-                color: AppColors.textMuted,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                state.error!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: () =>
-                    ref.read(shopListingProvider.notifier).load(_filters),
-                child: const Text('Try Again'),
-              ),
-            ],
-          ),
-        ),
+      return EmptyState.error(
+        message: state.error!,
+        onRetry: () => ref.read(shopListingProvider.notifier).load(_filters),
       );
     }
 
+    // Empty state with action to reset filters
     if (state.items.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: AppColors.creamDark,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.search_off_rounded,
-                  size: 48,
-                  color: AppColors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'No products found',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'We couldn\'t find any items matching your filters or search keywords.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: _clearFilters,
-                child: const Text('Reset All Filters'),
-              ),
-            ],
-          ),
-        ),
+      final searchTerm = _searchController.text.trim();
+      return EmptyState.noProducts(
+        searchTerm: searchTerm.isNotEmpty ? searchTerm : null,
+        onResetFilters: _clearFilters,
       );
     }
 
@@ -730,11 +671,7 @@ class _ShopListingPageState extends ConsumerState<ShopListingPage> {
       builder: (context, constraints) {
         // Responsive columns: 2 on mobile (< 600px), 3 on tablet, 4+ on desktop
         final width = constraints.maxWidth;
-        final int crossAxisCount = width < 600
-            ? 2
-            : width < 900
-            ? 3
-            : 4;
+        final int crossAxisCount = _getCrossAxisCount(width);
 
         return GridView.builder(
           controller: _scrollController,
@@ -748,25 +685,19 @@ class _ShopListingPageState extends ConsumerState<ShopListingPage> {
           itemCount: state.items.length + (state.isLoadingMore ? 2 : 0),
           itemBuilder: (context, index) {
             if (index >= state.items.length) {
-              return Container(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: const Center(
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              );
+              // Skeleton for pagination loading
+              return SkeletonShapes.productCard(aspectRatio: 0.58);
             }
             return ShopProductCard(product: state.items[index]);
           },
         );
       },
     );
+  }
+
+  int _getCrossAxisCount(double width) {
+    if (width < 600) return 2;
+    if (width < 900) return 3;
+    return 4;
   }
 }
