@@ -44,7 +44,7 @@ class _FadeSlideUpTransitionsBuilder extends PageTransitionsBuilder {
     );
   }
 }
-
+//class
 class _FadeOnlyTransitionsBuilder extends PageTransitionsBuilder {
   const _FadeOnlyTransitionsBuilder();
 
